@@ -7,6 +7,11 @@
 [functions."outbox-send"]
   schedule = "* * * * *"
 
+# Every 5 minutes: keep the login / signup / find-my-site functions awake so
+# nobody waits on a cold start (netlify/functions/keep-warm.js).
+[functions."keep-warm"]
+  schedule = "*/5 * * * *"
+
 # API
 [[redirects]]
   from = "/api/*"

@@ -7,6 +7,14 @@ const SUPABASE_KEY = process.env.SUPABASE_SECRET_KEY || '';
 
 export function sbReady() { return !!SUPABASE_KEY; }
 
+/* Every database call gets a deadline. A Netlify function is killed at
+   ~10 s anyway; failing at 8 s returns a clear error the page can show
+   (with a retry) instead of the request just hanging. */
+const DB_TIMEOUT_MS = Number(process.env.SB_TIMEOUT_MS) || 8000;
+function deadline() {
+  return (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(DB_TIMEOUT_MS) : undefined;
+}
+
 function headers(extra) {
   return Object.assign({
     'apikey': SUPABASE_KEY,
@@ -17,7 +25,7 @@ function headers(extra) {
 
 /* REST read: sbSelect('appointment', 'salon_id=eq.X&select=id,status') */
 export async function sbSelect(table, query) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${query}`, { headers: headers() });
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${query}`, { headers: headers(), signal: deadline() });
   const text = await res.text();
   if (!res.ok) throw new Error(`${table} ${res.status}: ${text.slice(0, 200)}`);
   return text ? JSON.parse(text) : [];
@@ -29,7 +37,8 @@ export async function sbWrite(table, op, filter, body) {
   const url = `${SUPABASE_URL}/rest/v1/${table}${filter ? '?' + filter : ''}`;
   const res = await fetch(url, {
     method, headers: headers({ 'Prefer': 'return=representation' }),
-    body: body ? JSON.stringify(body) : undefined
+    body: body ? JSON.stringify(body) : undefined,
+    signal: deadline()
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`${table} ${op} ${res.status}: ${text.slice(0, 200)}`);
@@ -38,7 +47,8 @@ export async function sbWrite(table, op, filter, body) {
 
 export async function sbRpc(name, args) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
-    method: 'POST', headers: headers(), body: JSON.stringify(args || {})
+    method: 'POST', headers: headers(), body: JSON.stringify(args || {}),
+    signal: deadline()
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`${name} ${res.status}: ${text.slice(0, 200)}`);
