@@ -224,7 +224,8 @@ export default async (req, context) => {
     }
     if (!sbResult || !sbResult.ok) {
       /* no Supabase salon = no website. Say so instead of half-succeeding. */
-      return json(502, { error: 'Could not create your site right now. Try again in a minute — nothing was charged.' }, c.headers);
+      console.error('signup-proxy: supabase create failed', slug, sbResult && sbResult.note);
+      return json(502, { error: 'Could not create your site right now. Try again in a minute — nothing was charged.', code: String((sbResult && sbResult.note) || '').slice(0, 160) }, c.headers);
     }
 
     /* 3) the registry (founder console, promo bookkeeping) — with a clock on it */
