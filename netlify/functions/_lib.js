@@ -185,7 +185,7 @@ export async function relayMail({ to, subject, text, sms }) {
 
 /* ---------------- salon registry (Supabase first, Apps Script for salons not moved yet) ---------------- */
 
-const SEAT_LIMITS = { studio: 3, pro: 10, elite: null };
+const SEAT_LIMITS = { studio: 3, pro: 9, elite: null };
 const REGISTRY_TTL_MS = 5 * 60 * 1000;
 const registryCache = new Map(); // slug -> { data, exp }
 

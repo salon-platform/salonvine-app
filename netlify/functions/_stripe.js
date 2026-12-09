@@ -11,8 +11,20 @@ import { getDataStore } from './_lib.js';
 
 const STRIPE_API = 'https://api.stripe.com/v1';
 
-export function stripeConfigured() {
-  return Boolean(process.env.STRIPE_SECRET_KEY);
+/* Practice mode. Salons listed in STRIPE_TEST_SLUGS (comma-separated, e.g.
+   the Iron & Oak demo) run on Stripe's TEST key, so test cards like
+   4242 4242 4242 4242 work and no real money ever moves. Every other salon
+   uses the live key. Pass {slug} in stripeFetch options for this to apply. */
+export function isTestSlug(slug) {
+  const list = String(process.env.STRIPE_TEST_SLUGS || '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);
+  return !!slug && list.indexOf(String(slug).toLowerCase()) !== -1;
+}
+function keyFor(slug) {
+  return isTestSlug(slug) ? process.env.STRIPE_TEST_SECRET_KEY : process.env.STRIPE_SECRET_KEY;
+}
+
+export function stripeConfigured(slug) {
+  return Boolean(keyFor(slug));
 }
 
 /* Flat + nested x-www-form-urlencoded encoder, Stripe style:
@@ -39,9 +51,9 @@ export function encodeStripeParams(params) {
    Resolves with the parsed JSON on 2xx; throws Error (with .status and
    .stripeError) otherwise.                                                  */
 export async function stripeFetch(path, params, options) {
-  const key = process.env.STRIPE_SECRET_KEY;
-  if (!key) throw new Error('STRIPE_SECRET_KEY is not configured');
   const o = options || {};
+  const key = keyFor(o.slug);
+  if (!key) throw new Error(isTestSlug(o.slug) ? 'STRIPE_TEST_SECRET_KEY is not configured' : 'STRIPE_SECRET_KEY is not configured');
   const opts = {
     method: params === undefined ? 'GET' : 'POST',
     headers: { 'Authorization': `Bearer ${key}` }
@@ -145,10 +157,10 @@ export async function writePayments(slug, data) {
   await getDataStore().setJSON(paymentsKey(slug), { ...data, updatedAt: Date.now() });
 }
 
-/* Deposits and no-show fees are the Pro/Elite dividing line. Studio is the
-   booking page on its own — seats alone never gave a solo stylist a reason
-   to move up a tier. Unknown/missing plan gets the smallest tier. */
-const DEPOSIT_PLANS = ['pro', 'elite'];
+/* Every plan gets deposits and no-show protection. The ONLY difference
+   between plans is how many people can be on the team (see SEAT_LIMITS in
+   _lib.js) — decided Dec 2026. */
+const DEPOSIT_PLANS = ['studio', 'pro', 'elite'];
 export function planAllowsDeposits(plan) {
   return DEPOSIT_PLANS.indexOf(String(plan || '').trim().toLowerCase()) !== -1;
 }
