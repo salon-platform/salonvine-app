@@ -7,8 +7,9 @@ import {
   requireSalonSession, getSalonRegistry, relayMail
 } from './_lib.js';
 import { sbReady, sbSalon, sbSelect, sbWrite, isUuid } from './_supabase.js';
+import { readDeposit, writeDeposit, refundDeposit, freeWindowOpen } from './_noshow.js';
 
-const STATUSES = ['new', 'confirmed', 'done', 'canceled'];
+const STATUSES = ['new', 'confirmed', 'done', 'canceled', 'no_show'];
 
 export default async (req, context) => {
   const c = cors(req);
@@ -37,7 +38,7 @@ export default async (req, context) => {
       const salon = await sbSalon(slug);
       if (!salon) return json(404, { error: 'Salon not found.' }, c.headers);
       const rows = await sbSelect('appointment',
-        `id=eq.${id}&salon_id=eq.${salon.id}&select=id,status,stylist:stylist_id(name)`);
+        `id=eq.${id}&salon_id=eq.${salon.id}&select=id,status,starts_at,stylist:stylist_id(name)`);
       const appt = rows[0];
       if (!appt) return json(404, { error: 'Booking not found.' }, c.headers);
 
@@ -54,12 +55,36 @@ export default async (req, context) => {
       const next = status === 'confirmed' ? 'confirmed'
                  : status === 'done'      ? 'completed'
                  : status === 'canceled'  ? (appt.status === 'pending' ? 'declined' : 'cancelled')
+                 : status === 'no_show'   ? 'no_show'
                  : null;   /* 'new' has no meaning once a slot is really held */
       if (!next) return json(400, { error: 'That status does not apply to a calendar booking.' }, c.headers);
       if (next !== appt.status) {
         await sbWrite('appointment', 'update', `id=eq.${id}&salon_id=eq.${salon.id}`, { status: next });
       }
-      return json(200, { ok: true, status: next }, c.headers);
+
+      /* No-show protection. Salon cancels before the client's free-cancel
+         deadline -> the deposit goes back automatically (the client did
+         nothing wrong). After the deadline, or a no-show, the deposit stays
+         and the owner decides about the fee from the appointment. */
+      let refund = null;
+      const dep = await readDeposit(slug, id).catch(() => null);
+      if (dep && (next === 'cancelled' || next === 'declined' || next === 'no_show')) {
+        const windowHours = dep.policy ? dep.policy.windowHours : 24;
+        const free = next !== 'no_show' && freeWindowOpen(appt.starts_at, windowHours);
+        if (free && dep.status === 'paid') {
+          try { refund = await refundDeposit(slug, id, 'salon cancelled before the deadline'); }
+          catch (e) { refund = { ok: false, error: e.message }; }
+        }
+        const fresh = (await readDeposit(slug, id).catch(() => null)) || dep;
+        await writeDeposit(slug, id, {
+          ...fresh,
+          cancelledBy: next === 'no_show' ? fresh.cancelledBy : 'salon',
+          cancelledAt: next === 'no_show' ? fresh.cancelledAt : Date.now(),
+          noShow: next === 'no_show' ? true : fresh.noShow,
+          lateCancel: next === 'no_show' ? fresh.lateCancel : !free
+        });
+      }
+      return json(200, { ok: true, status: next, refunded: !!(refund && refund.ok), refundError: refund && !refund.ok && !refund.skipped ? 'The deposit refund did not go through — try Refund deposit again.' : undefined }, c.headers);
     } catch (e) {
       console.error('booking-status: supabase update failed', e.message);
       return json(500, { error: 'Could not update the booking. Try again.' }, c.headers);

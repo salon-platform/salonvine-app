@@ -61,7 +61,7 @@ export default async (req) => {
 
     /* Fetching on that account IS the ownership check (see header). */
     const charge = await stripeFetch(`charges/${encodeURIComponent(chargeId)}`,
-      undefined, { account });
+      undefined, { account, slug });
 
     if (charge.refunded) {
       return json(200, { ok: true, refunded: true, alreadyRefunded: true,
@@ -72,7 +72,7 @@ export default async (req) => {
     }
 
     const refund = await stripeFetch('refunds', { charge: chargeId }, {
-      account,
+      account, slug,
       idempotencyKey: `posrefund_${chargeId}`
     });
 

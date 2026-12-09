@@ -100,7 +100,7 @@ export const HTML = `<table role="presentation" width="100%" cellpadding="0" cel
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
               <tr>
                 <td style="padding:12px 14px;background-color:#F0F5F2;border-left:3px solid #2E6B52;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:22px;color:#1C1C1A;font-weight:bold;">
-                  SalonVine &mdash; Studio Pro <span style="font-weight:normal;color:#6B675F;">(team of 10)</span>
+                  SalonVine &mdash; Studio Pro <span style="font-weight:normal;color:#6B675F;">(team of 9)</span>
                 </td>
                 <td align="right" style="padding:12px 14px;background-color:#F0F5F2;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:22px;color:#2E6B52;font-weight:bold;white-space:nowrap;">
                   $39
@@ -133,7 +133,7 @@ export const HTML = `<table role="presentation" width="100%" cellpadding="0" cel
         <tr>
           <td style="padding:16px 40px 0 40px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:22px;color:#3A3A36;">
             Our three plans: <strong style="color:#1C1C1A;">Studio $19</strong> for a team of three,
-            <strong style="color:#1C1C1A;">Studio Pro $39</strong> for a team of ten, and
+            <strong style="color:#1C1C1A;">Studio Pro $39</strong> for a team of nine, and
             <strong style="color:#1C1C1A;">Studio Elite $59</strong> with no limit at all.
             Move between them whenever you like.
           </td>
@@ -251,7 +251,7 @@ clumsy at the chair it gets fixed that week.
 That second part is where most of the money goes. Here's what five
 people on the books costs each month:
 
-  SalonVine Studio Pro (team of 10) ........... $39
+  SalonVine Studio Pro (team of 9) ........... $39
   Square Appointments Plus .................... $49
   GlossGenius Gold ............................ $56
   Vagaro ($30 + $10 a calendar) ............... $70
@@ -261,7 +261,7 @@ people on the books costs each month:
   are cheaper if you pay a year up front.
 
 Our three plans: Studio $19 for a team of three, Studio Pro $39 for a
-team of ten, and Studio Elite $59 with no limit at all. Move between
+team of nine, and Studio Elite $59 with no limit at all. Move between
 them whenever you like.
 
 THREE THINGS I'D WANT TO KNOW IF I WERE YOU
