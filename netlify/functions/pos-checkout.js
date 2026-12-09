@@ -85,9 +85,9 @@ export default async (req) => {
     /* A stylist who just finished Stripe would otherwise stare at "not set
        up" until something else refreshed the cached flag. Ask Stripe once,
        on the read, and never fail the screen on a Stripe blip. */
-    if (isGet && payee.accountId && !payee.chargesEnabled && stripeConfigured()) {
+    if (isGet && payee.accountId && !payee.chargesEnabled && stripeConfigured(slug)) {
       try {
-        const acct = await stripeFetch(`accounts/${payee.accountId}`);
+        const acct = await stripeFetch(`accounts/${payee.accountId}`, undefined, { slug });
         const chargesEnabled = Boolean(acct.charges_enabled);
         const detailsSubmitted = Boolean(acct.details_submitted);
         if (chargesEnabled !== payee.chargesEnabled || detailsSubmitted !== payee.detailsSubmitted) {
@@ -105,7 +105,7 @@ export default async (req) => {
       } catch (e) { /* keep cached status */ }
     }
 
-    const ready = Boolean(stripeConfigured() && payee.accountId && payee.chargesEnabled);
+    const ready = Boolean(stripeConfigured(slug) && payee.accountId && payee.chargesEnabled);
 
     if (isGet) {
       return json(200, {
@@ -275,7 +275,7 @@ export default async (req) => {
       success_url: `${siteUrl}?checkout=thanks`,
       cancel_url: `${siteUrl}?checkout=cancelled`
     }, {
-      account: payee.accountId,
+      account: payee.accountId, slug,
       /* Same sale re-submitted (double-tap, flaky signal) must not create a
          second session with a second idempotent charge attempt. */
       idempotencyKey: `pos_${slug}_${saleId}`

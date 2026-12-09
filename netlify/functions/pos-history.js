@@ -61,14 +61,14 @@ export default async (req) => {
       } catch (e) { cash = []; }
     }
 
-    if (!stripeConfigured() || !payee.accountId) {
+    if (!stripeConfigured(slug) || !payee.accountId) {
       /* No Stripe yet: cash sales are still a history. */
       return json(200, { ok: true, ready: false, sales: cash, hasMore: false }, c.headers);
     }
     let path = `charges?limit=${PAGE}`;
     if (/^ch_[A-Za-z0-9]+$/.test(after)) path += `&starting_after=${after}`;
 
-    const res = await stripeFetch(path, undefined, { account: payee.accountId });
+    const res = await stripeFetch(path, undefined, { account: payee.accountId, slug });
     const sales = (res.data || []).map((ch) => ({
       id: ch.id,
       created: (Number(ch.created) || 0) * 1000,

@@ -1,37 +1,34 @@
-/* Create a Stripe Checkout session so a salon's CLIENT can pay their booking
-   deposit. Public endpoint — the person paying is not signed in to anything.
+/* After a booking is made: take the deposit and/or save the client's card.
 
-   ROUTING (the core of the multi-account model):
-     - The booking's stylist decides whose Stripe account the deposit lands on.
-     - An INDEPENDENT stylist (owner marked them independent + they connected
-       their own Stripe) takes the deposit on THEIR account, at THEIR amount.
-     - A COMMISSION stylist (the default) takes it on the SALON's account, at
-       the salon's amount.
-     - Deposits off, no account, setup half-finished, plan too low → NO deposit.
-   All of that is DIRECT charges (Stripe-Account header), no application fee:
-   the money goes salon/stylist <- client and we take nothing.
+   Public — the person paying is not signed in to anything. The booking page
+   already showed the client the deposit, the deadline and the fee (see
+   booking-policy.js) before they confirmed; this does what they agreed to.
 
-   The deposit amount is read from the Supabase appointment (authoritative),
-   never from the client — a client can't talk their own price down.
+   ROUTING: the appointment's stylist decides whose Stripe account it lands on
+   (an independent stylist's own, otherwise the salon's). Direct charges with
+   the Stripe-Account header — the money goes salon/stylist <- client and we
+   take nothing.
 
-   POST {slug, bookingId, clientEmail?, clientName?} where bookingId is the
-   Supabase appointment id returned by sv_book.
-     -> {ok, depositRequired:true, url, amountCents}
+   WHAT HAPPENS
+     deposit due      -> Stripe Checkout, payment mode, card SAVED for later
+                         (setup_future_usage=off_session) so a no-show fee can
+                         be charged to it if the client agreed to one.
+     no deposit, but a no-show fee + card wanted (required, or the client
+     ticked "save my card")
+                      -> Stripe Checkout, setup mode: card saved, $0 charged.
+     neither          -> nothing; the page just shows the confirmation.
+
+   The amounts come from Supabase + the salon's settings, never from the
+   client — a client can't talk their own price down.
+
+   POST {slug, bookingId, clientEmail?, clientName?, saveCard?}
+     -> {ok, depositRequired:true, url, amountCents, mode:'payment'|'setup'}
       | {ok:true, depositRequired:false}                                       */
 
-import {
-  cors, json, parseBody, normSlug, normId, getDataStore, getSalonRegistry, userKey
-} from './_lib.js';
-import {
-  stripeConfigured, stripeFetch, readPayments, readStaffPayments,
-  planAllowsDeposits, depositCentsFor, isIndependent
-} from './_stripe.js';
+import { cors, json, parseBody, normSlug, normId, getSalonRegistry } from './_lib.js';
+import { stripeConfigured, stripeFetch } from './_stripe.js';
 import { sbReady, sbSalon, sbSelect } from './_supabase.js';
-
-/* where a deposit's live state lives — keyed by the appointment id, separate
-   from the appointment row so we need no schema change and deposit-confirm can
-   read back the account + session to verify the payment with Stripe. */
-function depositKey(slug, apptId) { return `s/${slug}/deposits/${apptId}`; }
+import { computePolicy, readDeposit, writeDeposit } from './_noshow.js';
 
 const NO_DEPOSIT = (headers) => json(200, { ok: true, depositRequired: false }, headers);
 
@@ -49,101 +46,109 @@ export default async (req) => {
 
   try {
     const registry = await getSalonRegistry(slug);
-    /* Any reason a deposit can't apply resolves to the SAME harmless answer —
-       the client never sees a billing error because of the salon's setup. */
-    if (!registry || !stripeConfigured() || !sbReady() || !planAllowsDeposits(registry.plan)) {
-      return NO_DEPOSIT(c.headers);
-    }
-
+    if (!registry || !stripeConfigured(slug) || !sbReady()) return NO_DEPOSIT(c.headers);
     const salon = await sbSalon(slug);
     if (!salon) return NO_DEPOSIT(c.headers);
 
-    /* Authoritative appointment: price + who it's with. */
+    /* Authoritative appointment: who it's with and which services. */
     const rows = await sbSelect('appointment',
       `id=eq.${bookingId}&salon_id=eq.${salon.id}&limit=1`
-      + `&select=id,price_cents,status,stylist:stylist_id(email,name),client:client_id(email,name)`);
+      + `&select=id,starts_at,status,stylist_id,client:client_id(email,name),appointment_service(service_id)`);
     const appt = Array.isArray(rows) ? rows[0] : null;
-    if (!appt) return NO_DEPOSIT(c.headers);
+    if (!appt || ['pending', 'confirmed'].indexOf(appt.status) === -1) return NO_DEPOSIT(c.headers);
 
-    const store = getDataStore();
-
-    /* already have a deposit going/paid for this appointment? don't double up. */
-    const existing = await store.get(depositKey(slug, bookingId), { type: 'json' }).catch(() => null);
-    if (existing && existing.status === 'paid') {
-      return json(200, { ok: true, depositRequired: false, alreadyPaid: true }, c.headers);
+    const existing = await readDeposit(slug, bookingId);
+    if (existing && ['paid', 'card_saved', 'refunded'].indexOf(existing.status) !== -1) {
+      return json(200, { ok: true, depositRequired: false, alreadyDone: true }, c.headers);
     }
 
-    const stylistEmail = String((appt.stylist && appt.stylist.email) || '').toLowerCase();
-
-    /* Which account + which deposit settings? The stylist's login record carries
-       payType; no record (or not 'independent') means commission → the salon. */
-    let settings = null, payType = 'commission';
-    if (stylistEmail) {
-      const staffUser = await store.get(userKey(slug, stylistEmail), { type: 'json' }).catch(() => null);
-      if (staffUser && staffUser.role !== 'admin' && isIndependent(staffUser)) {
-        payType = 'independent';
-        settings = await readStaffPayments(slug, stylistEmail);
-      }
-    }
-    if (payType === 'commission') settings = await readPayments(slug);
-
-    /* Gates — all resolve to no deposit, never an error. An independent with
-       deposits on but no connected account gets NO deposit (we never fall back
-       to charging the salon for an independent's client). */
-    if (!settings || !settings.connectAccountId || !settings.chargesEnabled || !settings.depositEnabled) {
-      return NO_DEPOSIT(c.headers);
-    }
-
-    const cents = depositCentsFor(settings, appt.price_cents);
-    if (!cents) return NO_DEPOSIT(c.headers);
+    const pol = await computePolicy({
+      slug, registry, salon,
+      serviceIds: (appt.appointment_service || []).map(x => x.service_id),
+      stylistId: appt.stylist_id
+    });
+    const wantsCard = pol.card === 'required' || (pol.card === 'optional' && body.saveCard === true);
+    if (!pol.depositCents && !(pol.feeCents && wantsCard)) return NO_DEPOSIT(c.headers);
 
     const clientEmail = String(body.clientEmail || (appt.client && appt.client.email) || '').trim().slice(0, 254);
-    const clientName = String(body.clientName || (appt.client && appt.client.name) || 'a booking').trim().slice(0, 120);
+    const clientName = String(body.clientName || (appt.client && appt.client.name) || 'a client').trim().slice(0, 120);
+    const salonName = registry.name || slug;
     const siteUrl = `https://salonvine.com/s/${slug}`;
+    const meta = { slug, bookingId, kind: pol.depositCents ? 'deposit' : 'card', payType: pol.payType };
+    const mode = pol.depositCents ? 'payment' : 'setup';
 
-    const session = await stripeFetch('checkout/sessions', {
-      mode: 'payment',
-      line_items: [{
+    const params = {
+      mode,
+      payment_method_types: ['card'],
+      customer_creation: mode === 'payment' ? 'always' : undefined,
+      customer_email: clientEmail || undefined,
+      metadata: meta,
+      success_url: `${siteUrl}?deposit=${mode === 'payment' ? 'paid' : 'card'}&b=${encodeURIComponent(bookingId)}&cs={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${siteUrl}?deposit=cancelled&b=${encodeURIComponent(bookingId)}`
+    };
+    if (mode === 'payment') {
+      params.line_items = [{
         quantity: 1,
         price_data: {
           currency: 'usd',
-          unit_amount: cents,
+          unit_amount: pol.depositCents,
           product_data: {
-            name: `Booking deposit — ${registry.name || slug}`,
-            description: 'Applied to the cost of your appointment.'
+            name: `Booking deposit — ${salonName}`,
+            description: 'Comes off your bill at the appointment. Refunded in full if you cancel in time.'
           }
         }
-      }],
-      payment_intent_data: {
-        description: `Deposit for ${clientName} at ${registry.name || slug}`,
-        metadata: { slug, bookingId, payType }
-      },
-      metadata: { slug, bookingId, kind: 'deposit', payType },
-      customer_email: clientEmail || undefined,
-      success_url: `${siteUrl}?deposit=paid&b=${encodeURIComponent(bookingId)}&cs={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${siteUrl}?deposit=cancelled`
-    }, {
-      account: settings.connectAccountId,
-      /* one appointment, one deposit session — a double-tap or reload can't make two. */
-      idempotencyKey: `dep_${slug}_${bookingId}`
+      }];
+      params.payment_intent_data = {
+        description: `Deposit for ${clientName} at ${salonName}`,
+        metadata: meta,
+        /* keep the card so the salon can charge an agreed no-show fee later */
+        setup_future_usage: pol.feeCents ? 'off_session' : undefined
+      };
+    } else {
+      params.setup_intent_data = {
+        description: `Card on file for ${clientName} at ${salonName} (no-show fee only)`,
+        metadata: meta
+      };
+    }
+    if (mode === 'setup') {
+      /* Checkout needs a customer to attach the saved card to */
+      const cust = await stripeFetch('customers', {
+        name: clientName, email: clientEmail || undefined,
+        metadata: { slug, bookingId }
+      }, { account: pol.account, slug, idempotencyKey: `cust_${slug}_${bookingId}` });
+      params.customer = cust.id;
+      delete params.customer_email;
+      delete params.customer_creation;
+    }
+
+    const session = await stripeFetch('checkout/sessions', params, {
+      account: pol.account, slug,
+      /* one appointment, one session — a double tap or reload can't make two */
+      idempotencyKey: `nsp_${slug}_${bookingId}_${mode}`
     });
 
-    await store.setJSON(depositKey(slug, bookingId), {
-      status: 'pending',
+    await writeDeposit(slug, bookingId, {
+      status: mode === 'payment' ? 'pending' : 'card_pending',
+      kind: meta.kind,
       sessionId: session.id,
-      account: settings.connectAccountId,
-      payType,
-      cents,
-      stylistEmail,
-      clientEmail,
-      clientName,
+      account: pol.account,
+      payType: pol.payType,
+      cents: pol.depositCents,
+      stylistEmail: pol.stylistEmail,
+      clientEmail, clientName,
+      customer: params.customer || '',
+      policy: {
+        depositCents: pol.depositCents, feeCents: pol.feeCents,
+        windowHours: pol.windowHours, startsAt: appt.starts_at, services: pol.services
+      },
       createdAt: Date.now()
     });
 
-    return json(200, { ok: true, depositRequired: true, url: session.url, amountCents: cents }, c.headers);
+    return json(200, { ok: true, depositRequired: true, url: session.url, amountCents: pol.depositCents, mode }, c.headers);
   } catch (e) {
-    /* A deposit hiccup must never cost the booking — it's already saved in
-       Supabase. Tell the site to just confirm. */
+    console.error('booking-deposit', e && e.message);
+    /* The booking is already saved in Supabase — a payment hiccup must never
+       cost it. Tell the page to just confirm; the salon sees "deposit not paid". */
     return NO_DEPOSIT(c.headers);
   }
 };

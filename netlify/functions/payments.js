@@ -13,6 +13,7 @@ import {
   stripeConfigured, stripeFetch, readPayments, writePayments,
   readStaffPayments, writeStaffPayments, isIndependent, planAllowsDeposits
 } from './_stripe.js';
+import { policySettings, svcKey } from './_noshow.js';
 
 function publicView(payments, plan, own) {
   const p = payments || {};
@@ -28,7 +29,10 @@ function publicView(payments, plan, own) {
     depositType: p.depositType === 'percent' ? 'percent' : 'fixed',
     depositAmount: Number(p.depositAmount) || 0,
     noShowFeeEnabled: Boolean(p.noShowFeeEnabled),
-    noShowFeeCents: Number(p.noShowFeeCents) || 0
+    noShowFeeCents: Number(p.noShowFeeCents) || 0,
+    cancelWindowHours: policySettings(p).windowHours,
+    cardOnFile: policySettings(p).cardOnFile,
+    serviceDeposits: policySettings(p).serviceDeposits
   };
 }
 
@@ -71,9 +75,9 @@ export default async (req) => {
     if (isGet) {
       /* Pull live capability status so the card stops saying "finish setup"
          the moment Stripe approves them. Never fail the read on a Stripe blip. */
-      if (payments.connectAccountId && stripeConfigured()) {
+      if (payments.connectAccountId && stripeConfigured(slug)) {
         try {
-          const acct = await stripeFetch(`accounts/${payments.connectAccountId}`);
+          const acct = await stripeFetch(`accounts/${payments.connectAccountId}`, undefined, { slug });
           const chargesEnabled = Boolean(acct.charges_enabled);
           const detailsSubmitted = Boolean(acct.details_submitted);
           if (chargesEnabled !== payments.chargesEnabled || detailsSubmitted !== payments.detailsSubmitted) {
@@ -93,9 +97,12 @@ export default async (req) => {
       }, c.headers);
     }
 
-    const depositEnabled = Boolean(body.depositEnabled);
-    const depositType = body.depositType === 'percent' ? 'percent' : 'fixed';
-    let depositAmount = Number(body.depositAmount);
+    /* Each save can carry the whole Payments form, or just the per-service
+       deposits from the Services screen — anything not sent stays as it was. */
+    const has = k => Object.prototype.hasOwnProperty.call(body, k);
+    const depositEnabled = has('depositEnabled') ? Boolean(body.depositEnabled) : Boolean(payments.depositEnabled);
+    const depositType = has('depositType') ? (body.depositType === 'percent' ? 'percent' : 'fixed') : (payments.depositType === 'percent' ? 'percent' : 'fixed');
+    let depositAmount = Number(has('depositAmount') ? body.depositAmount : payments.depositAmount);
     if (!Number.isFinite(depositAmount) || depositAmount < 0) depositAmount = 0;
     /* Clamp server-side — a percent over 100 or a $10k "deposit" is either a
        typo or an attack, and either way it must never reach a client. */
@@ -103,11 +110,33 @@ export default async (req) => {
       ? Math.min(Math.round(depositAmount), 100)
       : Math.min(Math.round(depositAmount), 100000);
 
-    const noShowFeeEnabled = Boolean(body.noShowFeeEnabled);
-    let noShowFeeCents = Number(body.noShowFeeCents);
+    const noShowFeeEnabled = has('noShowFeeEnabled') ? Boolean(body.noShowFeeEnabled) : Boolean(payments.noShowFeeEnabled);
+    let noShowFeeCents = Number(has('noShowFeeCents') ? body.noShowFeeCents : payments.noShowFeeCents);
     if (!Number.isFinite(noShowFeeCents) || noShowFeeCents < 0) noShowFeeCents = 0;
     noShowFeeCents = Math.min(Math.round(noShowFeeCents), 100000);
 
+    let cancelWindowHours = Number(has('cancelWindowHours') ? body.cancelWindowHours : policySettings(payments).windowHours);
+    cancelWindowHours = Number.isFinite(cancelWindowHours) ? Math.min(Math.max(Math.round(cancelWindowHours), 0), 168) : 24;
+    const cardOnFile = has('cardOnFile')
+      ? (['off', 'optional', 'required'].indexOf(body.cardOnFile) !== -1 ? body.cardOnFile : 'optional')
+      : policySettings(payments).cardOnFile;
+    let serviceDeposits = policySettings(payments).serviceDeposits;
+    if (has('serviceDeposits') && body.serviceDeposits && typeof body.serviceDeposits === 'object') {
+      serviceDeposits = {};
+      for (const name of Object.keys(body.serviceDeposits).slice(0, 200)) {
+        const r = body.serviceDeposits[name] || {};
+        if (['none', 'fixed', 'percent'].indexOf(r.type) === -1) continue;   /* 'default' = no rule */
+        serviceDeposits[svcKey(name)] = { type: r.type, amount: Number(r.amount) || 0 };
+      }
+      serviceDeposits = policySettings({ serviceDeposits }).serviceDeposits;   /* clamps */
+    }
+    if (noShowFeeEnabled && noShowFeeCents < 50) {
+      return json(400, { error: 'Set a no-show fee of at least $0.50, or switch the fee off.' }, c.headers);
+    }
+    const anyPerService = Object.values(serviceDeposits).some(r => r.type !== 'none' && r.amount > 0);
+    if ((depositEnabled || noShowFeeEnabled || anyPerService) && !payments.chargesEnabled) {
+      return json(400, { error: 'Finish your Stripe setup before switching deposits or no-show fees on.' }, c.headers);
+    }
     if (depositEnabled && !payments.chargesEnabled) {
       return json(400, {
         error: 'Finish your Stripe setup before switching deposits on.'
@@ -120,7 +149,8 @@ export default async (req) => {
     payments = {
       ...payments,
       depositEnabled, depositType, depositAmount,
-      noShowFeeEnabled, noShowFeeCents
+      noShowFeeEnabled, noShowFeeCents,
+      cancelWindowHours, cardOnFile, serviceDeposits
     };
     await writeP(payments);
     return json(200, { ok: true, payments: publicView(payments, plan, own) }, c.headers);

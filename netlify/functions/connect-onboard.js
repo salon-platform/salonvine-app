@@ -31,14 +31,13 @@ export default async (req) => {
   const c = cors(req);
   if (c.preflight) return c.preflight;
   if (req.method !== 'POST') return json(405, { error: 'Method not allowed' }, c.headers);
-  if (!stripeConfigured()) return json(503, { error: 'Payments are not switched on yet.' }, c.headers);
-
   const body = await parseBody(req);
   if (!body) return json(400, { error: 'Invalid JSON' }, c.headers);
 
   const guard = requireSalonSession(req, body.slug, c.headers);
   if (guard.errorResponse) return guard.errorResponse;
   const { session, slug } = guard;
+  if (!stripeConfigured(slug)) return json(503, { error: 'Payments are not switched on yet.' }, c.headers);
 
   /* Who is this account for? The owner sets up the salon's; a stylist may
      only set up her own, and only once the owner has marked her
@@ -88,7 +87,7 @@ export default async (req) => {
         metadata: forStaff
           ? { slug, salon: registry.name || slug, stylist: session.email }
           : { slug, salon: registry.name || slug }
-      });
+      }, { slug });
       accountId = account.id;
       record = { ...record, connectAccountId: accountId, chargesEnabled: false, detailsSubmitted: false };
       if (forStaff) await writeStaffPayments(slug, session.email, record);
@@ -100,7 +99,7 @@ export default async (req) => {
       refresh_url: `${APP_URL}/p/${slug}?payments=refresh`,
       return_url: `${APP_URL}/p/${slug}?payments=done${forStaff ? '&to=checkout' : ''}`,
       type: 'account_onboarding'
-    });
+    }, { slug });
 
     return json(200, { ok: true, url: link.url, accountId }, c.headers);
   } catch (e) {

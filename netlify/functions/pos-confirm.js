@@ -50,7 +50,7 @@ export default async (req) => {
 
     /* Direct charges live on the CONNECTED account. */
     const checkout = await stripeFetch(`checkout/sessions/${encodeURIComponent(sessionId)}`,
-      undefined, { account: payee.accountId });
+      undefined, { account: payee.accountId, slug });
 
     const meta = checkout.metadata || {};
     if (meta.slug !== slug || meta.kind !== 'pos') {

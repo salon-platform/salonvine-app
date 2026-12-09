@@ -18,6 +18,9 @@
 // carrier delivers it, the others quietly drop it. That is how the old Apps
 // Script relay did it too, just from a salonvine.com address now.
 
+import { getDataStore } from './_lib.js';
+import { policyLines, cancelUrl } from './_noshow.js';
+
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://zdlytaswwvemnlgnonnd.supabase.co';
 const SUPABASE_KEY = process.env.SUPABASE_SECRET_KEY || '';
 const RESEND_KEY   = process.env.RESEND_API_KEY || '';
@@ -170,11 +173,55 @@ async function queueStaffAlerts() {
   return queued;
 }
 
-exports.handler = async function () {
+// ---- no-show protection on client letters ----
+// The database writes the client's confirmation and reminder letters. Before
+// one goes out, this adds the salon's cancellation policy (deposit, free-
+// cancellation deadline, no-show fee — the same words the client saw before
+// confirming) and a "Cancel my appointment" link. Staff letters, cancellation
+// letters and anything not addressed to the client pass through untouched.
+const SKIP_TEMPLATES = /cancel|declin|expire|staff|owner|alert|outreach|no_?show|thank|review/i;
+async function decorateForClient(row) {
+  if (row.channel !== 'email' || !row.ref_id || row.template === STAFF_TEMPLATE) return row;
+  if (SKIP_TEMPLATES.test(String(row.template || ''))) return row;
+  const rows = await sbGet('appointment?id=eq.' + encodeURIComponent(row.ref_id)
+    + '&select=id,status,starts_at,client:client_id(email),salon:salon_id(slug,timezone)&limit=1').catch(() => []);
+  const a = rows && rows[0];
+  if (!a || !a.salon || !a.client) return row;
+  if (String(a.client.email || '').toLowerCase() !== String(row.to_address || '').toLowerCase()) return row;
+  if (['pending', 'confirmed'].indexOf(a.status) === -1) return row;
+  if (Date.parse(a.starts_at) < Date.now()) return row;
+  const slug = a.salon.slug;
+  const dep = await getDataStore().get('s/' + slug + '/deposits/' + a.id, { type: 'json' }).catch(() => null);
+  let lines = [];
+  if (dep && dep.policy) {
+    const pol = {
+      depositCents: dep.status === 'paid' ? (dep.policy.depositCents || 0) : 0,
+      feeCents: dep.paymentMethod ? (dep.policy.feeCents || 0) : 0,
+      windowHours: dep.policy.windowHours, card: dep.paymentMethod ? 'required' : 'off'
+    };
+    lines = policyLines(pol, { startsAt: a.starts_at, tz: a.salon.timezone });
+  }
+  const link = cancelUrl(slug, a.id);
+  const isHtml = /^\s*</.test(row.body || '');
+  if (isHtml) {
+    const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    const block = '<div style="margin:24px 0 0;padding:16px;border:1px solid #e5ded4;border-radius:10px;font-size:14px;line-height:1.5">'
+      + (lines.length ? '<p style="margin:0 0 8px;font-weight:600">Cancellation policy</p>' + lines.map(l => '<p style="margin:0 0 6px">' + esc(l) + '</p>').join('') : '')
+      + '<p style="margin:' + (lines.length ? '10px' : '0') + ' 0 0">Can\'t make it? <a href="' + link + '">Cancel my appointment</a></p></div>';
+    const body = /<\/body>/i.test(row.body) ? row.body.replace(/<\/body>/i, block + '</body>') : row.body + block;
+    return Object.assign({}, row, { body });
+  }
+  const text = '\n\n'
+    + (lines.length ? 'CANCELLATION POLICY\n' + lines.map(l => '- ' + l).join('\n') + '\n\n' : '')
+    + "Can't make it? Cancel here: " + link + '\n';
+  return Object.assign({}, row, { body: String(row.body || '') + text });
+}
+
+export default async function () {
   if (!SUPABASE_KEY || !RESEND_KEY) {
     const missing = [!SUPABASE_KEY && 'SUPABASE_SECRET_KEY', !RESEND_KEY && 'RESEND_API_KEY'].filter(Boolean);
     console.error('outbox-send: not configured, missing ' + missing.join(', '));
-    return { statusCode: 500, body: 'missing ' + missing.join(', ') };
+    return new Response('missing ' + missing.join(', '), { status: 500 });
   }
 
   try { const q = await queueStaffAlerts(); if (q) console.log('outbox-send: queued ' + q + ' new-booking alert(s) for salon staff'); }
@@ -182,8 +229,8 @@ exports.handler = async function () {
 
   let rows;
   try { rows = await rpc('sv_outbox_claim', { p_limit: BATCH }); }
-  catch (e) { console.error('outbox-send: claim failed', e.message); return { statusCode: 500, body: e.message }; }
-  if (!rows || !rows.length) return { statusCode: 200, body: 'nothing to send' };
+  catch (e) { console.error('outbox-send: claim failed', e.message); return new Response(e.message, { status: 500 }); }
+  if (!rows || !rows.length) return new Response('nothing to send', { status: 200 });
 
   let sent = 0, failed = 0, skipped = 0;
   for (const row of rows) {
@@ -194,7 +241,9 @@ exports.handler = async function () {
     }
     try {
       const salon = await salonFor(row.id);
-      if (row.channel === 'sms') await sendSms(row, salon); else await sendEmail(row, salon);
+      let out = row;
+      try { out = await decorateForClient(row); } catch (e) { console.error('outbox-send: policy add skipped — ' + e.message); }
+      if (row.channel === 'sms') await sendSms(out, salon); else await sendEmail(out, salon);
       await rpc('sv_outbox_done', { p_id: row.id, p_ok: true });
       sent++;
     } catch (e) {
@@ -205,5 +254,5 @@ exports.handler = async function () {
   }
   const summary = 'sent ' + sent + ', failed ' + failed + ', skipped ' + skipped + ' of ' + rows.length;
   console.log('outbox-send: ' + summary);
-  return { statusCode: 200, body: summary };
+  return new Response(summary, { status: 200 });
 };

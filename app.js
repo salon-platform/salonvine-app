@@ -180,6 +180,7 @@
     if(r==='staff'&&S.owners===undefined) loadOwners();
     if(r==='account'&&S.account===undefined) loadAccount();
     if(r==='payments'&&S.sales===undefined) loadSales();
+    if(r==='payments') loadNoshow();
     if(r==='clients'&&S.clients===undefined) loadClients();
     if(r==='inventory'&&S.products===undefined) loadProducts();
     if(r==='insights'){ if(S.sales===undefined) loadSales(); if(S.clients===undefined) loadClients(); }
@@ -932,17 +933,47 @@
       h+='<p class="hint">Stripe still needs a few details before you can take payments. Pick up where you left off — it saves your progress.</p>'
        + '<button class="btn" id="payConnectBtn" onclick="doConnect(this)">Finish Stripe setup</button><p class="msg" id="payMsg"></p>';
     } else {
-      h+='<div class="fld"><label class="chkrow"><input type="checkbox" id="pay-enabled" '+(p.depositEnabled?'checked':'')+'> Ask for a deposit on new booking requests</label></div>'
+      var win=(p.cancelWindowHours===undefined?24:p.cancelWindowHours);
+      var winOpts=[0,2,4,12,24,48,72].map(function(hh){ return '<option value="'+hh+'"'+(hh===win?' selected':'')+'>'+(hh?hh+' hours before':'Any time (no deadline)')+'</option>'; }).join('');
+      var nPer=Object.keys(p.serviceDeposits||{}).length;
+      h+='<h3 style="margin:18px 0 6px;font-size:1rem">Deposit</h3>'
+       + '<div class="fld"><label class="chkrow"><input type="checkbox" id="pay-enabled" '+(p.depositEnabled?'checked':'')+'> Ask for a deposit on every service</label></div>'
        + '<div class="fld"><label for="pay-type">Deposit type</label><select id="pay-type" onchange="syncAmt()">'
        + '<option value="fixed"'+(p.depositType!=='percent'?' selected':'')+'>A set amount</option>'
        + '<option value="percent"'+(p.depositType==='percent'?' selected':'')+'>A percentage of the service</option></select></div>'
        + '<div class="fld"><label for="pay-amount" id="pay-amount-lbl">'+(p.depositType==='percent'?'Percentage of the service (%)':'Amount ($)')+'</label>'
        + '<input id="pay-amount" type="number" inputmode="decimal" min="0" step="1" value="'
        + (p.depositAmount?(p.depositType==='percent'?p.depositAmount:(p.depositAmount/100)):'')+'"></div>'
-       + '<button class="btn" onclick="savePayments(this)">Save deposit settings</button><p class="msg" id="payMsg"></p>'
+       + '<p class="hint">Want a different deposit for some services (or none)? Set it per service on the <a href="#" onclick="go(\'services\');return false">Services</a> screen'+(nPer?' — '+nPer+' service'+(nPer===1?' has':'s have')+' its own right now':'')+'.</p>'
+       + '<h3 style="margin:18px 0 6px;font-size:1rem">No-shows &amp; late cancels</h3>'
+       + '<div class="fld"><label for="pay-window">Free cancellation until</label><select id="pay-window">'+winOpts+'</select></div>'
+       + '<div class="fld"><label class="chkrow"><input type="checkbox" id="pay-fee-on" '+(p.noShowFeeEnabled?'checked':'')+'> Charge a fee for a no-show or a late cancel</label></div>'
+       + '<div class="fld"><label for="pay-fee">Fee ($)</label><input id="pay-fee" type="number" inputmode="decimal" min="0" step="1" value="'+(p.noShowFeeCents?(p.noShowFeeCents/100):'')+'"></div>'
+       + '<div class="fld"><label for="pay-card">Card on file (for bookings with no deposit)</label><select id="pay-card">'
+       + '<option value="optional"'+(p.cardOnFile!=='required'&&p.cardOnFile!=='off'?' selected':'')+'>Ask clients to save a card (optional)</option>'
+       + '<option value="required"'+(p.cardOnFile==='required'?' selected':'')+'>Require a saved card to book</option>'
+       + '<option value="off"'+(p.cardOnFile==='off'?' selected':'')+'>Don\'t ask for a card</option></select></div>'
+       + '<p class="hint">You\'re never charged automatically. If someone no-shows or cancels late, open the appointment and tap <b>Charge no-show fee</b> — you confirm the amount first. A deposit they already paid counts toward the fee. Cancel before the deadline and their deposit goes back to them by itself.</p>'
+       + '<button class="btn" onclick="savePayments(this)">Save</button><p class="msg" id="payMsg"></p>'
        + '<p class="hint">Payouts land in your bank automatically. Every sale and deposit shows in the Sales list below.</p>';
     }
     h+='</div>';
+
+    /* ----- No-show protection: every deposit, saved card and fee ----- */
+    if(me && me.role==='admin' && p && p.chargesEnabled){
+      h+='<div class="card"><h2>No-show protection</h2>'
+       + '<p class="sub">Every booking that came with a deposit or a saved card. Tap one to charge, waive or refund.</p>';
+      if(S.noshow===undefined){ h+=empty('$','Loading…'); }
+      else if(!S.noshow.length){ h+=empty('$','Nothing yet — bookings with a deposit or a saved card show up here.'); }
+      else {
+        h+='<div class="salelist">'+S.noshow.slice(0,60).map(function(x){
+          return '<div class="salerow" style="cursor:pointer" onclick="openBooking(\''+esc(x.id)+'\')">'
+            + '<div class="salemain"><b>'+esc(x.client)+'</b> <span class="saledesc">'+esc(x.service||'')+'</span></div>'
+            + '<div class="salemeta">'+esc(x.date||'')+' '+nsChips(x)+'</div></div>';
+        }).join('')+'</div>';
+      }
+      h+='</div>';
+    }
 
     /* ----- Sales: every charge on this salon's account, with refunds -----
        Owners never need the Stripe dashboard: the list and the refund
@@ -1882,16 +1913,30 @@
      + '<div class="vacts"><button class="btn ghost" onclick="addSvcRow()">+ Add a service</button>'
      + '<button class="btn" onclick="saveServices(this)">Save services</button></div>'
      + '<p class="msg" id="svcMsg"></p>'
+     + (svcDepOn()?'<p class="hint"><b>Deposit</b> per service: “default” uses the deposit set on the Payments screen; pick “No deposit” to skip one, or set its own $ amount or %.</p>':'')
      + '<p class="hint">Name · category · price · minutes. Leave a price blank if it varies — the menu just shows the name. Minutes is how long a booking takes (a stylist can set her own under My profile). Changes go live on your site straight away.</p>';
     return h+'</div>';
   };
+  function svcDepOn(){ return !!(S.pay&&S.pay.chargesEnabled&&me&&me.role==='admin'); }
   function svcRow(s){
     s=s||{name:'',price:'',category:'',minutes:''};
+    var dep='';
+    if(svcDepOn()){
+      var rule=((S.pay.serviceDeposits||{})[String(s.name||'').trim().toLowerCase().replace(/\s+/g,' ')])||null;
+      var t=rule?rule.type:'default', amt=rule?(rule.type==='fixed'?(rule.amount/100):rule.type==='percent'?rule.amount:''):'';
+      dep='<select class="svc-dt" title="Deposit for this service" style="max-width:130px" onchange="this.nextSibling.style.display=(this.value===\'fixed\'||this.value===\'percent\')?\'\':\'none\'">'
+        + '<option value="default"'+(t==='default'?' selected':'')+'>Deposit: default</option>'
+        + '<option value="none"'+(t==='none'?' selected':'')+'>No deposit</option>'
+        + '<option value="fixed"'+(t==='fixed'?' selected':'')+'>Deposit $</option>'
+        + '<option value="percent"'+(t==='percent'?' selected':'')+'>Deposit %</option></select>'
+        + '<input class="svc-da" type="number" min="0" step="1" placeholder="amt" value="'+esc(amt)+'" title="Deposit amount" style="max-width:70px'+((t==='fixed'||t==='percent')?'':';display:none')+'">';
+    }
     return '<div class="svcrow">'
      + '<input class="svc-n" type="text" placeholder="e.g. Balayage" value="'+esc(s.name||'')+'">'
      + '<input class="svc-c" type="text" placeholder="Category (e.g. Color)" value="'+esc(s.category||'')+'" style="max-width:150px">'
      + '<input class="svc-p" type="text" placeholder="$180" value="'+esc(s.price||'')+'" style="max-width:90px">'
      + '<input class="svc-m" type="number" min="5" step="5" placeholder="min" value="'+esc(s.minutes||'')+'" title="Minutes" style="max-width:74px">'
+     + dep
      + '<button class="btn ghost sm" onclick="this.parentNode.remove()" title="Remove">&times;</button></div>';
   }
   window.addSvcRow=function(){
@@ -1904,6 +1949,19 @@
     var services=rows.map(function(r){
       return {name:r.querySelector('.svc-n').value.trim(), price:r.querySelector('.svc-p').value.trim(), category:r.querySelector('.svc-c').value.trim(), minutes:r.querySelector('.svc-m').value.trim()};
     }).filter(function(x){ return x.name; });
+    if(svcDepOn()){
+      var deps={};
+      rows.forEach(function(r){
+        var n=r.querySelector('.svc-n').value.trim(), sel=r.querySelector('.svc-dt'), a=r.querySelector('.svc-da');
+        if(!n||!sel||sel.value==='default') return;
+        var v=parseFloat(a&&a.value); if(!isFinite(v)||v<0) v=0;
+        deps[n]={type:sel.value, amount: sel.value==='fixed'?Math.round(v*100):Math.round(v)};
+      });
+      api('payments','POST',{slug:slug,serviceDeposits:deps}).then(function(r){
+        if(r.status===200&&r.data.ok){ S.pay=r.data.payments; }
+        else toast((r.data&&r.data.error)||'Deposits per service didn\'t save','err');
+      });
+    }
     saveSite({services:services}, btn, 'svcMsg', 'Menu saved — it is live on your site now.');
   };
 
@@ -2177,6 +2235,16 @@
     var b=S.bookings.filter(function(x){return String(x.id)===String(id);})[0];
     if(!b) return;
     var phone=String(b.phone||'').replace(/[^\d+]/g,'');
+    var ns=(me&&me.role==='admin'&&S.noshowBy)?S.noshowBy[String(b.id)]:null;
+    var nsButtons='';
+    if(ns){
+      var d=ns.deposit||{}, pol=ns.policy||{}, done=ns.fee&&(ns.fee.status==='charged'||ns.fee.status==='waived'||ns.fee.status==='covered');
+      var late=ns.noShow||ns.lateCancel||b.rawStatus==='no_show';
+      var btns=[];
+      if(late && pol.feeCents && d.hasCard && !done) btns.push('<button class="btn" onclick="nsAct(\''+esc(b.id)+'\',\'charge\')">Charge no-show fee</button>','<button class="btn ghost" onclick="nsAct(\''+esc(b.id)+'\',\'waive\')">Waive fee</button>');
+      if(d.status==='paid') btns.push('<button class="btn ghost" onclick="nsAct(\''+esc(b.id)+'\',\'refund\')">Refund deposit</button>');
+      if(btns.length) nsButtons='<div class="mact" style="margin-bottom:8px">'+btns.join('')+'</div>';
+    }
     var h='<h3>'+esc(b.name||'Client')+'</h3><p class="msub">'+esc(b.when||'Time TBD')+'</p>'
      + '<div class="fgrid">'
      + '<dt>Service</dt><dd>'+esc(b.service||'Appointment')+'</dd>'
@@ -2186,11 +2254,13 @@
      + (b.message?'<dt>Note</dt><dd>'+esc(b.message)+'</dd>':'')
      + '<dt>Status</dt><dd>'+esc(b.status||'new')+'</dd>'
      + (b.posPaid?'<dt>Paid</dt><dd>'+centsFmt(b.posPaidCents||0)+(b.posTipCents?' (incl. '+centsFmt(b.posTipCents)+' tip)':'')+(b.posMethod==='cash'?' · cash':b.posMethod==='other'?' · other':'')+'</dd>':'')
-     + '</div><div class="mact">'
+     + (ns?'<dt>No-show protection</dt><dd>'+nsChips(ns)+'</dd>':'')
+     + '</div>' + nsButtons + '<div class="mact">'
      + (!b.posPaid?'<button class="btn" onclick="posFromBooking(\''+esc(b.id)+'\')">$ Checkout</button>':'')
      + '<button class="btn'+(b.posPaid?'':' ghost')+'" onclick="setBooking(\''+esc(b.id)+'\',\'confirmed\')">Confirm</button>'
      + '<button class="btn ghost" onclick="setBooking(\''+esc(b.id)+'\',\'done\')">Done</button>'
      + '<button class="btn ghost" onclick="setBooking(\''+esc(b.id)+'\',\'canceled\')">Cancel</button>'
+     + (b.source==='supabase'&&b.rawStatus!=='no_show'?'<button class="btn ghost" onclick="setBooking(\''+esc(b.id)+'\',\'no_show\')">No-show</button>':'')
      + (me&&me.role==='admin'?'<button class="btn ghost danger" onclick="setBooking(\''+esc(b.id)+'\',\'delete\')">Delete</button>':'')
      + '<button class="btn ghost" onclick="closeModal()">Close</button></div>';
     openModal(h);
@@ -2200,8 +2270,8 @@
     api('booking-status','POST',{slug:slug,id:id,status:status}).then(function(r){
       closeModal();
       if(!r.data.ok) return toast(r.data.error||'Could not update that booking','err');
-      toast('Booking updated','ok');
-      loadBookings();
+      toast(r.data.refunded?'Cancelled — their deposit was refunded':(r.data.refundError||(status==='no_show'?'Marked as a no-show':'Booking updated')), r.data.refundError?'err':'ok');
+      loadBookings(); loadNoshow();
     });
   };
 
@@ -2296,8 +2366,11 @@
     var type=$('pay-type').value==='percent'?'percent':'fixed';
     var raw=parseFloat($('pay-amount').value); if(!isFinite(raw)||raw<0) raw=0;
     var amount = type==='percent'?Math.round(raw):Math.round(raw*100);
+    var fee=parseFloat(($('pay-fee')||{}).value); if(!isFinite(fee)||fee<0) fee=0;
     api('payments','POST',{slug:slug,depositEnabled:$('pay-enabled').checked,
-      depositType:type,depositAmount:amount}).then(function(r){
+      depositType:type,depositAmount:amount,
+      noShowFeeEnabled:!!($('pay-fee-on')&&$('pay-fee-on').checked), noShowFeeCents:Math.round(fee*100),
+      cancelWindowHours:parseInt(($('pay-window')||{}).value,10), cardOnFile:($('pay-card')||{}).value||'optional'}).then(function(r){
       btn.disabled=false;
       if(r.status===200&&r.data.ok){ S.pay=r.data.payments; toast('Saved','ok'); render(); }
       else msg('payMsg', r.data.error||'Could not save that.', false);
@@ -2357,6 +2430,48 @@
       render();
     });
   }
+  /* No-show protection: deposit / card / fee state per appointment */
+  function loadNoshow(){
+    if(!me||me.role!=='admin') return Promise.resolve();
+    return api('noshow-list?slug='+encodeURIComponent(slug)).then(function(r){
+      S.noshow=(r.status===200&&r.data.ok)?(r.data.items||[]):[];
+      S.noshowBy={}; S.noshow.forEach(function(x){ S.noshowBy[x.id]=x; });
+      if(S.route==='payments') render();
+    });
+  }
+  function nsChips(x){
+    var d=x.deposit||{}, out=[];
+    if(d.status==='paid') out.push('<span class="chip live">Deposit '+centsFmt(d.cents)+'</span>');
+    else if(d.status==='refunded') out.push('<span class="chip mock">Deposit refunded</span>');
+    else if(d.status==='pending') out.push('<span class="chip warnc">Deposit not paid</span>');
+    if(d.hasCard) out.push('<span class="chip">Card •••• '+esc(d.cardLast4||'')+'</span>');
+    if(x.noShow) out.push('<span class="chip warnc">No-show</span>');
+    else if(x.lateCancel) out.push('<span class="chip warnc">Late cancel</span>');
+    else if(x.cancelledBy) out.push('<span class="chip mock">Cancelled in time</span>');
+    if(x.fee){
+      out.push(x.fee.status==='charged'?'<span class="chip live">Fee '+centsFmt(x.fee.cents)+' charged</span>'
+        : x.fee.status==='waived'?'<span class="chip mock">Fee waived</span>'
+        : x.fee.status==='covered'?'<span class="chip mock">Fee covered by deposit</span>'
+        : '<span class="chip warnc">Fee failed</span>');
+    }
+    return out.join(' ');
+  }
+  window.nsAct=function(id,action){
+    var x=S.noshowBy&&S.noshowBy[id]; if(!x) return;
+    var pol=x.policy||{}, kept=(x.deposit&&x.deposit.status==='paid')?(x.deposit.cents||0):0;
+    var ask = action==='charge'
+      ? 'Charge '+esc(x.client)+' the no-show fee?\n\nFee '+centsFmt(pol.feeCents||0)+(kept?' − deposit already kept '+centsFmt(kept):'')+' = '+centsFmt(Math.max(0,(pol.feeCents||0)-kept))+' to the card ending '+(x.deposit.cardLast4||'••••')+'.'
+      : action==='refund' ? 'Refund the '+centsFmt(x.deposit.cents||0)+' deposit to '+x.client+'\'s card?'
+      : 'Waive the fee for '+x.client+'? Nothing will be charged.';
+    if(!confirm(ask)) return;
+    api('noshow-charge','POST',{slug:slug,id:id,action:action}).then(function(r){
+      closeModal();
+      if(r.data&&r.data.ok){ toast(r.data.message||(action==='refund'?'Deposit refunded':action==='waive'?'Fee waived':'Charged'),'ok'); }
+      else toast((r.data&&r.data.error)||'That didn\'t go through','err');
+      loadNoshow(); if(action==='refund'){ S.sales=undefined; loadSales(); }
+    });
+  };
+
   function loadPayments(){
     return api('payments?slug='+encodeURIComponent(slug)).then(function(r){
       if(r.status===200&&r.data.ok) S.pay=r.data.payments;
@@ -2391,7 +2506,7 @@
     render();
     loadBookings(); loadCalExtra();
     if(me.role==='admin'){ loadTakeover(qs.get('takeover')==='done'); }
-    if(me.role==='admin'){ loadTeam(); loadPayments(); loadBilling(); loadExtra(); loadAvailability(); }
+    if(me.role==='admin'){ loadTeam(); loadPayments(); loadBilling(); loadExtra(); loadAvailability(); loadNoshow(); }
     else if(me.independent){ loadPayments(); }
     setupInstall();
   }
