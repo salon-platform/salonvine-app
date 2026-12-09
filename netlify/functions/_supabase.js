@@ -41,7 +41,12 @@ export async function sbWrite(table, op, filter, body) {
     signal: deadline()
   });
   const text = await res.text();
-  if (!res.ok) throw new Error(`${table} ${op} ${res.status}: ${text.slice(0, 200)}`);
+  if (!res.ok) {
+    /* lead with Postgres' own message (it names the failing constraint) */
+    let msg = text;
+    try { const j = JSON.parse(text); msg = [j.code, j.message, j.details].filter(Boolean).join(' | '); } catch (e) { /* not JSON */ }
+    throw new Error(`${table} ${op} ${res.status}: ${String(msg).slice(0, 300)}`);
+  }
   return text ? JSON.parse(text) : [];
 }
 

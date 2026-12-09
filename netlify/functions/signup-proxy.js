@@ -220,12 +220,12 @@ export default async (req, context) => {
         staff: Array.isArray(body.staff) ? body.staff : undefined
       });
     } catch (e) {
-      sbResult = { ok: false, note: String((e && e.message) || e).slice(0, 160) };
+      sbResult = { ok: false, note: String((e && e.message) || e).slice(0, 300) };
     }
     if (!sbResult || !sbResult.ok) {
       /* no Supabase salon = no website. Say so instead of half-succeeding. */
       console.error('signup-proxy: supabase create failed', slug, sbResult && sbResult.note);
-      return json(502, { error: 'Could not create your site right now. Try again in a minute — nothing was charged.', code: String((sbResult && sbResult.note) || '').slice(0, 160) }, c.headers);
+      return json(502, { error: 'Could not create your site right now. Try again in a minute — nothing was charged.', code: String((sbResult && sbResult.note) || '').slice(0, 300) }, c.headers);
     }
 
     /* 3) the registry (founder console, promo bookkeeping) — with a clock on it */
