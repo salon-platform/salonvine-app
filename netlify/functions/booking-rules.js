@@ -27,7 +27,7 @@ export default async (req) => {
         if (auth.errorResponse) return auth.errorResponse;
         return json(200, { ok: true, rules }, c.headers);
       }
-      return json(200, { ok: true, rules: { noticeHours: rules.noticeHours } }, { ...c.headers, 'Cache-Control': 'public, max-age=60' });
+      return json(200, { ok: true, rules: { noticeHours: rules.noticeHours } }, c.headers);
     }
     if (req.method !== 'POST') return json(405, { error: 'Method not allowed' }, c.headers);
     const body = await parseBody(req);
