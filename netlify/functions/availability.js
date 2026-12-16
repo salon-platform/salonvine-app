@@ -15,7 +15,7 @@
    her back exactly as she was. Under the hood that is stylist.is_public and
    stylist.is_active together. */
 
-import { cors, json, parseBody, normEmail, requireSalonSession, getDataStore, userKey } from './_lib.js';
+import { cors, json, parseBody, normEmail, requireSalonSession, getDataStore, userKey, listJSON, usersPrefix } from './_lib.js';
 import { sbReady, sbSalon, sbSelect, sbWrite } from './_supabase.js';
 import { normalizeHoursRows, toSalonHoursRows } from './_hours.js';
 
@@ -44,9 +44,10 @@ function defaultHoursRows(stylistId, salonHours) {
     .filter(r => Number.isInteger(r.weekday) && r.weekday >= 0 && r.weekday <= 6 && r.starts_at && r.ends_at && r.starts_at < r.ends_at);
 }
 
-function shape(x, offers, hoursByStylist) {
+function shape(x, offers, hoursByStylist, invited) {
   return {
-    id: x.id, name: x.name, role: x.role || '', specialty: x.specialty || '', bio: x.bio || '',
+    id: x.id, name: x.name,
+    invited: !!(invited && x.email && invited.has(normEmail(x.email))), role: x.role || '', specialty: x.specialty || '', bio: x.bio || '',
     instagram: x.instagram || '', photoUrl: x.photo_url || '', bookingMode: x.booking_mode || 'instant',
     accepting: x.is_public !== false && x.is_active !== false,
     offers: (offers || []).filter(o => o.stylist_id === x.id).map(o => ({ serviceId: o.service_id, priceCents: o.price_cents, minutes: o.duration_minutes })),
@@ -180,10 +181,17 @@ export default async (req) => {
         if (made) { await rememberStylist(slug, session.email, made.id); all = await loadAll(salon); mine = all.rows.find(x => x.id === made.id) || made; }
       } catch (e) { console.error('availability: auto-join failed', e.message); }
     }
+    let invitedSet = new Set();
+    if (admin) {
+      try {
+        const users = await listJSON(getDataStore(), usersPrefix(slug));
+        invitedSet = new Set(users.filter(u => u && !u.active && u.inviteCode).map(u => normEmail(u.email)));
+      } catch (e) { /* the chip is a nicety */ }
+    }
     const payload = () => ({
       ok: true,
       mine: mine ? shape(mine, all.offers, all.hoursByStylist) : null,
-      team: admin ? all.rows.map(x => shape(x, all.offers, all.hoursByStylist)) : [],
+      team: admin ? all.rows.map(x => shape(x, all.offers, all.hoursByStylist, invitedSet)) : [],
       services: all.services,
       /* the salon's own opening hours — the starting point the Hours editor
          offers as "use salon hours", and the outer bound the public page shows. */

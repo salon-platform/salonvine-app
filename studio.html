@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My Website — SalonVine Studio</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Hanken+Grotesk:wght@400;500;600;700&family=Cormorant+Garamond:wght@400;500&family=Jost:wght@300;400&display=swap">
 <style>
 .pr.ph{opacity:.45;font-style:italic}
   :root{
@@ -52,49 +52,73 @@
   body[data-role="stylist"] .rolebar{display:flex}
   .frame{width:100%;max-width:960px;align-self:flex-start;border-radius:14px;overflow:hidden;background:var(--s-surface);box-shadow:var(--shadow-lg);transition:max-width .28s cubic-bezier(.2,.7,.2,1);--s-bg:#fbf7f1;--s-surface:#fff;--s-ink:#2a2420;--s-soft:#6b615c;--s-accent:#a8836a;--s-line:#ece3d8;--s-hero:#efe6da;color:var(--s-ink);font-family:"Hanken Grotesk",sans-serif}
   .frame.mobile{max-width:394px}
-  .s-hero{position:relative;padding:74px 40px 66px;text-align:center;background:radial-gradient(120% 80% at 50% -10%,color-mix(in srgb,var(--s-accent) 26%,var(--s-hero)) 0%,var(--s-hero) 60%),var(--s-hero);overflow:hidden}
-  .s-hero:before{content:"";position:absolute;inset:0;opacity:.5;pointer-events:none;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--s-accent) 8%,transparent) 0 2px,transparent 2px 26px)}
-  .s-nav{display:flex;align-items:center;justify-content:space-between;position:relative;z-index:1;margin-bottom:52px}
-  .s-logo{font-family:"Fraunces",Georgia,serif;font-weight:600;font-size:20px}
-  .s-navlinks{display:flex;gap:20px;color:var(--s-soft);font-weight:500;font-size:13px}
-  .frame.mobile .s-navlinks{display:none}
-  .s-book{padding:8px 16px;border-radius:999px;background:var(--s-accent);color:#fff;font-weight:600;font-size:13px}
-  .s-eyebrow{position:relative;z-index:1;text-transform:uppercase;letter-spacing:.22em;font-size:11px;font-weight:600;color:var(--s-accent);margin-bottom:16px}
-  .s-h1{position:relative;z-index:1;font-family:"Fraunces",Georgia,serif;font-weight:500;font-size:clamp(34px,6vw,58px);line-height:1.03;letter-spacing:-.01em;margin:0 auto;max-width:14ch;text-wrap:balance}
-  .s-sub{position:relative;z-index:1;color:var(--s-soft);max-width:46ch;margin:20px auto 30px;font-size:16px}
-  .s-cta{position:relative;z-index:1;display:inline-flex;gap:12px;flex-wrap:wrap;justify-content:center}
-  .s-btn{padding:13px 24px;border-radius:999px;font-weight:600;font-size:14px}
-  .s-btn.solid{background:var(--s-accent);color:#fff}.s-btn.line{border:1px solid var(--s-line);color:var(--s-ink)}
-  .s-sec{padding:56px 44px;border-top:1px solid var(--s-line)}
-  .frame.mobile .s-sec,.frame.mobile .s-hero{padding-left:22px;padding-right:22px}
-  .s-kicker{text-align:center;text-transform:uppercase;letter-spacing:.2em;font-size:11px;font-weight:700;color:var(--s-accent)}
-  .s-h2{text-align:center;font-family:"Fraunces",Georgia,serif;font-weight:500;font-size:clamp(26px,4vw,36px);margin:8px 0 6px;text-wrap:balance}
-  .s-tabs{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:22px 0 26px}
-  .s-tab{padding:7px 16px;border-radius:999px;border:1px solid var(--s-line);color:var(--s-soft);font-weight:600;font-size:13px}
-  .s-tab.on{background:var(--s-ink);color:var(--s-surface);border-color:var(--s-ink)}
-  .s-menu{max-width:620px;margin:0 auto;display:flex;flex-direction:column}
-  .s-item{display:flex;align-items:baseline;gap:14px;padding:15px 4px;border-bottom:1px solid var(--s-line)}
-  .s-item:last-child{border-bottom:0}
-  .s-item .nm{font-weight:600;font-size:16px}
-  .s-dots{flex:1;border-bottom:1px dotted color-mix(in srgb,var(--s-soft) 45%,transparent);transform:translateY(-4px)}
-  .s-item .pr{font-family:"Fraunces",serif;font-weight:600;font-size:17px;color:var(--s-accent);white-space:nowrap}
-  .s-team{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;max-width:760px;margin:8px auto 0}
+  /* ---- preview: mirrors the live site (site.html) section for section ---- */
+  .frame{font-family:"Jost",sans-serif;font-weight:300;line-height:1.7;background:var(--s-bg)}
+  .frame h1,.frame h2,.frame h3{font-family:"Cormorant Garamond",serif;font-weight:500;line-height:1.15;margin:0}
+  .s-nav{display:flex;align-items:center;justify-content:space-between;height:64px;padding:0 32px;background:var(--s-bg);border-bottom:1px solid var(--s-line)}
+  .s-logo{font-family:"Cormorant Garamond",serif;font-size:21px;letter-spacing:.06em;text-transform:uppercase;color:var(--s-ink)}
+  .s-logo span{color:var(--s-accent)}
+  .s-logo img{height:34px;display:block}
+  .s-navlinks{display:flex;gap:22px;align-items:center;font-size:10.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--s-soft)}
+  .frame.mobile .s-navlinks span:not(.s-book){display:none}
+  .s-book{padding:9px 18px;background:var(--s-accent);color:var(--s-onacc);letter-spacing:.2em}
+  .s-hero{position:relative;overflow:hidden;text-align:center;padding:96px 32px 100px;color:#fff;background:#1e1916 center 25%/cover no-repeat}
+  .s-hero:before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(30,25,22,.82),rgba(30,25,22,.66) 45%,rgba(30,25,22,.85));pointer-events:none}
+  .s-hero>*{position:relative;z-index:1}
+  .s-eyebrow{font-size:11px;letter-spacing:.38em;text-transform:uppercase;color:var(--s-blush);margin-bottom:22px}
+  .s-h1{font-size:clamp(34px,5.6vw,60px);max-width:16ch;margin:0 auto 20px!important;color:#fff}
+  .s-sub{max-width:52ch;margin:0 auto 32px;color:rgba(255,255,255,.86);font-size:15px}
+  .s-cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+  .s-btn{font-size:11px;letter-spacing:.24em;text-transform:uppercase;padding:13px 28px;border:1px solid var(--s-blush);color:#fff}
+  .s-btn.solid{background:var(--s-accent);border-color:var(--s-accent);color:var(--s-onacc)}
+  .s-stats{display:grid;grid-template-columns:repeat(4,1fr);background:var(--s-bg);border-bottom:1px solid var(--s-line)}
+  .frame.mobile .s-stats{grid-template-columns:1fr 1fr}
+  .s-stats div{text-align:center;padding:22px 8px;border-right:1px solid var(--s-line)}
+  .s-stats div:last-child{border-right:0}
+  .s-stats b{display:block;font-family:"Cormorant Garamond",serif;font-weight:500;font-size:26px;color:var(--s-accent);line-height:1.2}
+  .s-stats small{font-size:9.5px;letter-spacing:.26em;text-transform:uppercase;color:var(--s-soft)}
+  .s-sec{padding:64px 36px;background:var(--s-bg)}
+  .s-sec.alt{background:var(--s-surface);border-top:1px solid var(--s-line);border-bottom:1px solid var(--s-line)}
+  .s-sec.book{background:var(--s-hero)}
+  .frame.mobile .s-sec,.frame.mobile .s-hero{padding-left:20px;padding-right:20px}
+  .s-kicker{text-align:center;font-size:10.5px;letter-spacing:.36em;text-transform:uppercase;color:var(--s-accent);margin-bottom:10px}
+  .s-h2{text-align:center;font-size:clamp(26px,3.6vw,38px)!important;color:var(--s-ink)}
+  .s-lead{text-align:center;max-width:56ch;margin:12px auto 0;color:var(--s-soft);font-size:14px}
+  .s-tabs{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin:30px 0 26px}
+  .s-tab{font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;padding:9px 16px;border:1px solid var(--s-line);color:var(--s-soft);background:var(--s-surface)}
+  .s-tab.on{background:var(--s-accent);border-color:var(--s-accent);color:var(--s-onacc)}
+  .s-menu{columns:2;column-gap:44px;max-width:780px;margin:0 auto}
+  .frame.mobile .s-menu{columns:1}
+  .s-item{display:flex;align-items:baseline;gap:12px;padding:12px 0;border-bottom:1px solid var(--s-line);break-inside:avoid}
+  .s-item .nm{flex:1;font-size:15px;color:var(--s-ink)}
+  .s-item .dur{font-size:12px;color:var(--s-soft);white-space:nowrap}
+  .s-item .pr{color:var(--s-accent);white-space:nowrap}
+  .s-team{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;max-width:820px;margin:36px auto 0}
   .frame.mobile .s-team{grid-template-columns:1fr}
-  .s-card{background:var(--s-bg);border:1px solid var(--s-line);border-radius:16px;padding:22px;text-align:center}
-  .s-av{width:74px;height:74px;border-radius:50%;margin:0 auto 12px;display:grid;place-items:center;font-family:"Fraunces",serif;font-size:26px;font-weight:600;color:#fff;background:linear-gradient(150deg,var(--s-accent),color-mix(in srgb,var(--s-accent) 55%,#000))}
-  .s-card .nm{font-weight:600;font-size:16px}
-  .s-card .role{color:var(--s-accent);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;margin:2px 0 8px}
-  .s-card .bio{color:var(--s-soft);font-size:13px;margin-bottom:14px}
-  .s-card .bk{font-size:12.5px;font-weight:600;color:var(--s-ink);border:1px solid var(--s-line);border-radius:999px;padding:6px 13px;display:inline-block}
-  .s-split{display:grid;grid-template-columns:1fr 1fr;gap:30px;align-items:center;max-width:820px;margin:0 auto}
-  .frame.mobile .s-split{grid-template-columns:1fr}
-  .s-photo{aspect-ratio:4/3;border-radius:16px;background:radial-gradient(90% 90% at 30% 20%,color-mix(in srgb,var(--s-accent) 45%,var(--s-hero)),var(--s-hero));border:1px solid var(--s-line);position:relative;overflow:hidden}
-  .s-about h3{font-family:"Fraunces",serif;font-weight:500;font-size:24px;margin:0 0 12px}
-  .s-about p{color:var(--s-soft);font-size:14.5px;margin:0 0 12px;max-width:42ch}
-  .s-hours{display:flex;flex-direction:column;gap:7px;max-width:360px;margin:20px auto 0}
-  .s-hr{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--s-line);font-size:14px}
-  .s-hr .d{font-weight:600}.s-hr .t{color:var(--s-soft);font-variant-numeric:tabular-nums}
-  .s-foot{padding:30px 44px;text-align:center;color:var(--s-soft);font-size:13px;border-top:1px solid var(--s-line)}
+  .s-card{background:var(--s-surface);border:1px solid var(--s-line);padding:30px 22px;text-align:center}
+  .s-av{width:92px;height:92px;border-radius:50%;margin:0 auto 16px;display:grid;place-items:center;font-family:"Cormorant Garamond",serif;font-size:28px;color:var(--s-accent);background:linear-gradient(135deg,var(--s-blush),var(--s-hero));overflow:hidden}
+  .s-av img{width:100%;height:100%;object-fit:cover}
+  .s-card .nm{font-family:"Cormorant Garamond",serif;font-size:22px;color:var(--s-ink)}
+  .s-card .role{font-size:10.5px;letter-spacing:.26em;text-transform:uppercase;color:var(--s-accent);margin:6px 0 10px}
+  .s-card .bio{color:var(--s-soft);font-size:13px;margin-bottom:12px}
+  .s-card .bk{font-size:10.5px;letter-spacing:.24em;text-transform:uppercase;color:var(--s-accent);border-bottom:1px solid var(--s-blush);padding-bottom:3px;display:inline-block}
+  .s-wiz{max-width:760px;margin:34px auto 0;background:var(--s-surface);border:1px solid var(--s-line)}
+  .s-steps{display:flex;border-bottom:1px solid var(--s-line)}
+  .s-steps span{flex:1;text-align:center;padding:14px 4px;font-size:9.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--s-soft)}
+  .s-steps span.on{color:var(--s-accent);border-bottom:2px solid var(--s-accent)}
+  .s-wizbody{padding:26px 30px}
+  .s-wizbody h3{font-size:24px;color:var(--s-ink)}
+  .s-wizbody p{color:var(--s-soft);font-size:13.5px;margin:4px 0 0}
+  .s-band{background:var(--s-band);color:var(--s-bandink);padding:64px 36px}
+  .s-band .s-h2{color:var(--s-bandink)}
+  .s-band .s-kicker{color:var(--s-blush)}
+  .s-loc{max-width:560px;margin:34px auto 0;border:1px solid color-mix(in srgb,var(--s-bandink) 18%,transparent);padding:34px 32px}
+  .s-loc .city{font-size:10.5px;letter-spacing:.34em;text-transform:uppercase;color:var(--s-blush);margin-bottom:8px}
+  .s-loc h3{font-size:26px;color:var(--s-bandink);margin-bottom:12px}
+  .s-hours{display:flex;flex-direction:column}
+  .s-hr{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid color-mix(in srgb,var(--s-bandink) 12%,transparent);font-size:13.5px}
+  .s-hr .d{color:color-mix(in srgb,var(--s-bandink) 80%,transparent)}.s-hr .t{color:var(--s-blush);font-variant-numeric:tabular-nums}
+  .s-foot{background:var(--s-band);color:color-mix(in srgb,var(--s-bandink) 70%,transparent);padding:28px 36px;text-align:center;font-size:12.5px;border-top:1px solid color-mix(in srgb,var(--s-bandink) 12%,transparent)}
   [data-edit]{position:relative;border-radius:6px;transition:box-shadow .12s,background .12s}
   body[data-role="owner"] [data-edit]{cursor:text}
   body[data-role="owner"] [data-edit]:hover{box-shadow:0 0 0 2px color-mix(in srgb,var(--sel) 45%,transparent)}
@@ -128,8 +152,6 @@
   .phbtn[disabled]{opacity:.5;cursor:default}
   .logo-row{display:flex;align-items:center;gap:10px;margin-bottom:10px}
   .logo-row img{height:40px;max-width:120px;object-fit:contain;background:#fff;border-radius:6px;border:1px solid var(--line);padding:3px}
-  .s-hero.haspic{color:#fff}
-  .s-hero.haspic .s-eyebrow,.s-hero.haspic .s-sub,.s-hero.haspic .s-logo,.s-hero.haspic .s-navlinks{color:#fff}
   .sw{border:1px solid var(--line);border-radius:11px;overflow:hidden;text-align:left;background:var(--panel)}.sw:hover{border-color:var(--brand)}
   .sw.on{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-tint-2)}
   .sw .prev{height:46px;display:flex}.sw .prev i{flex:1}
@@ -231,14 +253,19 @@
   "use strict";
   var SB_URL='https://zdlytaswwvemnlgnonnd.supabase.co';
   var SB_KEY='sb_publishable_RWlZ237RfOdorUJycQs2JQ_pFHiGjMX';
+  /* Same values as the live site (studio-book-platform/site.html THEMES). */
+  var STOCK='https://salonvine.com/assets/stock/';
   var THEMES=[
-    {id:'classic-cream',name:'Classic Cream',bg:'#fbf7f1',surface:'#ffffff',ink:'#2a2420',soft:'#6b615c',accent:'#a8836a',line:'#ece3d8',hero:'#efe6da'},
-    {id:'rose-gold',name:'Rose Gold',bg:'#fbf3f1',surface:'#ffffff',ink:'#3b2b2a',soft:'#7d635f',accent:'#c0777f',line:'#f0ddd8',hero:'#f6e5e1'},
-    {id:'sage-spa',name:'Sage Spa',bg:'#f3f7f2',surface:'#ffffff',ink:'#26302a',soft:'#5f7064',accent:'#6f8f74',line:'#dee9d9',hero:'#e7efe2'},
-    {id:'ocean',name:'Ocean',bg:'#f1f6f9',surface:'#ffffff',ink:'#1f2d33',soft:'#54676f',accent:'#3e7d92',line:'#d8e5ea',hero:'#e2edf1'},
-    {id:'midnight',name:'Midnight',bg:'#12151f',surface:'#1c2130',ink:'#edeff7',soft:'#a9afc4',accent:'#c9a86a',line:'#2a3145',hero:'#1a2030'},
-    {id:'bold-noir',name:'Bold Noir',bg:'#151312',surface:'#221e1c',ink:'#f3ede6',soft:'#b3a89e',accent:'#c58a5a',line:'#2e2825',hero:'#20191a'}
+    {id:'classic-cream',name:'Classic Cream',mode:'light',bg:'#faf7f3',hero:'#f1eae2',surface:'#ffffff',ink:'#2b2624',soft:'#6b615c',accent:'#a8836a',line:'#e3d9cf',photo:'stock-hero-bright.jpg'},
+    {id:'rose-gold',name:'Rose Gold',mode:'light',bg:'#faf2f0',hero:'#f4e4e0',surface:'#ffffff',ink:'#3b2b2a',soft:'#7d635f',accent:'#c0777f',line:'#ecd8d3',photo:'stock-hero-bright.jpg'},
+    {id:'sage-spa',name:'Sage Spa',mode:'light',bg:'#f4f7f2',hero:'#e7efe2',surface:'#ffffff',ink:'#26302a',soft:'#5f7064',accent:'#6f8f74',line:'#d9e3d4',photo:'stock-welcome.jpg'},
+    {id:'ocean',name:'Ocean',mode:'light',bg:'#f2f7f9',hero:'#e2edf1',surface:'#ffffff',ink:'#1f2d33',soft:'#54676f',accent:'#3e7d92',line:'#d3e1e7',photo:'stock-hero-bright.jpg'},
+    {id:'midnight',name:'Midnight',mode:'dark',bg:'#12151f',hero:'#181c2a',surface:'#1d2231',ink:'#edeff7',soft:'#a9afc4',accent:'#c9a86a',line:'#2a3044',photo:'stock-stools.jpg'},
+    {id:'bold-noir',name:'Bold Noir',mode:'dark',bg:'#151312',hero:'#1d1a18',surface:'#221e1c',ink:'#f3ede6',soft:'#b3a89e',accent:'#c58a5a',line:'#2e2825',photo:'stock-barber-cut.jpg'}
   ];
+  function hexRgb(h){h=String(h||'').replace('#','');var n=parseInt(h,16);return (h.length!==6||isNaN(n))?null:[n>>16&255,n>>8&255,n&255];}
+  function mixHex(a,b,t){var x=hexRgb(a),y=hexRgb(b);if(!x||!y)return a;return '#'+[0,1,2].map(function(i){var v=Math.round(x[i]+(y[i]-x[i])*t);return (v<16?'0':'')+v.toString(16);}).join('');}
+
   var frame=document.getElementById('frame');
   var qp=new URLSearchParams(location.search);
   var DEMO=qp.get('demo')||'';          // demo=<slug> renders public, never saves
@@ -288,79 +315,86 @@
     return '<'+(tag||'span')+' class="'+(cls||'')+'" data-edit="'+esc(field)+'">'+esc(val)+'</'+(tag||'span')+'>';
   }
   function render(d){
-    var svcs=(d.services||[]);
-    var cats=[]; svcs.forEach(function(s){var c=(s.category||'').trim(); if(c&&cats.indexOf(c)<0)cats.push(c);});
-    var team=(d.team||[]);
+    var svcs=(d.services||[]).filter(function(x){return x&&x.name;});
+    var cats=[]; svcs.forEach(function(s){var c=(s.category||'').trim()||'Services'; if(cats.indexOf(c)<0)cats.push(c);});
+    var team=(d.team||[]).filter(function(x){return x&&x.name;});
     var hours=(d.hours||[]);
-    var DAY=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-    var clock=function(t){var m=/^(\d{1,2}):(\d{2})/.exec(String(t||''));if(!m)return'';var h=+m[1];return (h%12||12)+(m[2]==='00'?'':':'+m[2])+(h<12?'am':'pm');};
+    var DAYN=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+    var clock=function(t){var m=/^(\d{1,2}):(\d{2})/.exec(String(t||''));if(!m)return'';var h=+m[1];return (h%12||12)+(m[2]==='00'?'':':'+m[2])+' '+(h<12?'AM':'PM');};
+    var mins=function(m){m=Number(m)||0;if(!m)return'';if(m<60)return m+' min';var h=Math.floor(m/60),r=m%60;return !r?h+(h===1?' hr':' hrs'):(r===30?h+'.5 hrs':h+' hr '+r+' min');};
+    var words=String(d.name||'').trim().split(/\s+/), last=words.length>1?words.pop():'';
+    var logo=d.logo?'<img src="'+esc(d.logo)+'" alt="">':(esc(words.join(' ').toUpperCase())+(last?'&nbsp;<span>'+esc(last.toUpperCase())+'</span>':''));
+    var th=THEMES.find(function(x){return x.id===state.theme;})||THEMES[0];
+    var pic=(d.photos||[]).filter(Boolean)[0]||d.heroImage||(STOCK+th.photo);
 
     var h='';
-    // HERO
-    var pic=(d.photos||[]).filter(Boolean)[0]||'';
-    h+='<section class="s-hero'+(pic?' haspic':'')+'" data-block'+(pic?' style="background:linear-gradient(rgba(20,16,14,.55),rgba(20,16,14,.55)),url(\''+esc(pic)+'\') center/cover"':'')+'><span class="blocktag">Header</span>'+
-       '<nav class="s-nav"><div class="s-logo">'+esc(d.name)+'</div>'+
-       '<div class="s-navlinks"><span>Services</span><span>Team</span><span>About</span><span>Visit</span></div>'+
-       '<span class="s-book">Book now</span></nav>'+
-       (d.tagline?'<div class="s-eyebrow" data-edit="salon:tagline">'+esc(d.tagline)+'</div>':'<div class="s-eyebrow" data-edit="salon:tagline">Add a tagline</div>')+
+    // NAV + HERO (same copy as the live site)
+    h+='<nav class="s-nav"><div class="s-logo">'+logo+'</div><div class="s-navlinks"><span>Services</span>'+(team.length?'<span>Our team</span>':'')+'<span>Find us</span><span class="s-book">Book now</span></div></nav>';
+    h+='<section class="s-hero" data-block style="background-image:url(\''+esc(pic)+'\')"><span class="blocktag">Header</span>'+
+       '<div class="s-eyebrow" data-edit="salon:tagline">'+esc(d.tagline||'Add a tagline')+'</div>'+
        '<h1 class="s-h1" data-edit="salon:heroTitle" data-html="1">'+(d.heroTitle||('Welcome to '+esc(d.name)))+'</h1>'+
-       '<p class="s-sub" data-edit="salon:about">'+esc(d.about||'Tell clients what makes your salon special — book online in under a minute.')+'</p>'+
-       '<div class="s-cta"><span class="s-btn solid">Book an appointment</span><span class="s-btn line">See the menu</span></div>'+
+       '<p class="s-sub" data-edit="salon:about">'+esc(d.about||('Welcome to '+d.name+'. Book your next appointment online in under a minute.'))+'</p>'+
+       '<div class="s-cta"><span class="s-btn solid">Book an appointment</span>'+(team.length?'<span class="s-btn">Meet the team</span>':'')+'</div>'+
        '</section>';
+    // STATS
+    var openDays=hours.filter(function(x){return !x.closed;}).length, st=[];
+    if(team.length) st.push([team.length, team.length===1?'Artist':'Artists']);
+    st.push([svcs.length,'Services']); if(openDays) st.push([openDays,'Days a week']); st.push(['Online','Booking 24/7']);
+    while(st.length<4) st.push(['Real','Openings, live']);
+    h+='<div class="s-stats">'+st.slice(0,4).map(function(x){return '<div><b>'+esc(x[0])+'</b><small>'+esc(x[1])+'</small></div>';}).join('')+'</div>';
     // SERVICES
     if(svcs.length){
-      h+='<section class="s-sec" data-block data-sec="services"><span class="blocktag">Services</span>'+
-         '<div class="s-kicker">The Menu</div><h2 class="s-h2">What we do</h2>';
-      if(cats.length>1){ h+='<div class="s-tabs">'+cats.map(function(c,i){return '<span class="s-tab'+(i===0?' on':'')+'">'+esc(c)+'</span>';}).join('')+'</div>'; }
-      h+='<div class="s-menu">';
-      svcs.slice(0,12).forEach(function(s){
+      h+='<section class="s-sec alt" data-block data-sec="services"><span class="blocktag">Services</span>'+
+         '<div class="s-kicker">The Menu</div><h2 class="s-h2">Services &amp; Pricing</h2>'+
+         '<p class="s-lead">Final pricing can vary with hair length, density, and the look you\'re after — your stylist will confirm at booking.</p>';
+      h+='<div class="s-tabs">'+cats.map(function(c,i){return '<span class="s-tab'+(i===0?' on':'')+'">'+esc(c)+'</span>';}).join('')+'</div><div class="s-menu">';
+      svcs.filter(function(s){return ((s.category||'').trim()||'Services')===cats[0];}).slice(0,16).forEach(function(s){
         var pid=s.id&&/^[0-9a-f-]{36}$/i.test(s.id);
         h+='<div class="s-item">'+
              (pid?ed('service:'+s.id+':name',s.name,'span','nm'):'<span class="nm">'+esc(s.name)+'</span>')+
-             '<span class="s-dots"></span>'+
+             '<span class="dur">'+esc(mins(s.minutes))+'</span>'+
              (pid?ed('service:'+s.id+':price',money(s.price)||'add price','span','pr'+(money(s.price)?'':' ph')):'<span class="pr">'+money(s.price)+'</span>')+
            '</div>';
       });
-      h+='</div></section>';
+      h+='</div>'+(cats.length>1?'<p class="s-lead" style="font-size:12px">Other categories show when clients tap their tab.</p>':'')+'</section>';
     }
     // TEAM
     if(team.length){
       h+='<section class="s-sec" data-block data-sec="team"><span class="blocktag">Team</span>'+
-         '<div class="s-kicker">Meet the chairs</div><h2 class="s-h2">Our stylists</h2><div class="s-team">';
+         '<div class="s-kicker">The Artists</div><h2 class="s-h2">Meet the Team</h2><p class="s-lead">Tap anyone to see their services and book with them directly.</p><div class="s-team">';
       team.slice(0,9).forEach(function(t){
         var tid=t.id&&/^[0-9a-f-]{36}$/i.test(t.id);
         var mine=state.role==='stylist'&&state.me&&(String(t.name||'').toLowerCase()===String(state.me.name||'').toLowerCase());
         var wrap=state.role==='stylist'?(mine?' data-mine':' data-lock'):'';
+        var ini=String(t.name||'?').split(' ').map(function(w){return w[0]||'';}).slice(0,2).join('').toUpperCase();
         h+='<div class="s-card"'+wrap+'>'+
-             '<div class="s-av">'+esc((t.name||'?').trim().charAt(0).toUpperCase())+'</div>'+
+             '<div class="s-av">'+(t.photo?'<img src="'+esc(t.photo)+'" alt="">':esc(ini))+'</div>'+
              (tid?ed('stylist:'+t.id+':name',t.name,'div','nm'):'<div class="nm">'+esc(t.name)+'</div>')+
              (tid?ed('stylist:'+t.id+':role',t.role||'Stylist','div','role'):'<div class="role">'+esc(t.role||'Stylist')+'</div>')+
              (tid?ed('stylist:'+t.id+':bio',t.bio||'Add a short bio.','div','bio'):'<div class="bio">'+esc(t.bio||'')+'</div>')+
-             '<span class="bk">Book with '+esc((t.name||'').split(' ')[0])+'</span>'+
+             '<span class="bk">Services &amp; booking</span>'+
            '</div>';
       });
       h+='</div></section>';
     }
-    // ABOUT
-    h+='<section class="s-sec" data-block data-sec="about"><span class="blocktag">About</span>'+
-       '<div class="s-split"><div class="s-photo"></div><div class="s-about">'+
-       '<h3>A chair that feels like home.</h3>'+
-       '<p data-edit="salon:about2">'+esc(d.about||'Share your story — why you opened, what guests can expect.')+'</p>'+
-       '</div></div></section>';
-    // HOURS
-    h+='<section class="s-sec" data-block data-sec="visit"><span class="blocktag">Visit</span>'+
-       '<div class="s-kicker">Find us</div><h2 class="s-h2">Hours &amp; location</h2><div class="s-hours">';
+    // BOOKING (shown as it appears; clients use it on the live site)
+    h+='<section class="s-sec book" data-block data-sec="book"><span class="blocktag">Booking</span>'+
+       '<div class="s-kicker">Book Online</div><h2 class="s-h2">Reserve Your Chair</h2><p class="s-lead">Pick a service, choose a real opening from the calendar, and you\'re done.</p>'+
+       '<div class="s-wiz"><div class="s-steps"><span class="on">1 Service</span><span>2 Date &amp; time</span><span>3 Your details</span><span>4 Confirmed</span></div>'+
+       '<div class="s-wizbody"><h3>What can we do for you?</h3><p>Choose one or more services to get started.</p></div></div></section>';
+    // VISIT
     var open=hours.filter(function(x){return !x.closed;});
-    if(open.length){
-      hours.forEach(function(x){ h+='<div class="s-hr"><span class="d">'+DAY[x.weekday]+'</span><span class="t">'+(x.closed?'Closed':(clock(x.opens)+' – '+clock(x.closes)))+'</span></div>'; });
-    }else{
-      h+='<div class="s-hr"><span class="d">Hours</span><span class="t">Set your hours in the portal</span></div>';
-    }
-    h+='<div class="s-hr"><span class="d">Phone</span>'+ed('salon:phone',d.phone||'Add phone','span','t')+'</div>';
-    h+='<div class="s-hr"><span class="d">Address</span>'+ed('salon:address',d.address||'Add address','span','t')+'</div>';
-    h+='</div></section>';
+    h+='<section class="s-band" data-block data-sec="visit"><span class="blocktag">Visit</span>'+
+       '<div class="s-kicker">Find Us</div><h2 class="s-h2">Visit the Salon</h2><div class="s-loc">'+
+       (d.city?'<div class="city">'+esc(d.city)+'</div>':'')+'<h3>'+esc(d.name)+'</h3>'+
+       '<div class="s-hours">'+
+       '<div class="s-hr"><span class="d">Address</span>'+ed('salon:address',d.address||'Add address','span','t')+'</div>'+
+       '<div class="s-hr"><span class="d">Phone</span>'+ed('salon:phone',d.phone||'Add phone','span','t')+'</div>';
+    if(open.length){ hours.slice().sort(function(a,b){return ((a.weekday+6)%7)-((b.weekday+6)%7);}).forEach(function(x){ h+='<div class="s-hr"><span class="d">'+DAYN[x.weekday]+'</span><span class="t">'+(x.closed?'Closed':(clock(x.opens)+' – '+clock(x.closes)))+'</span></div>'; }); }
+    else{ h+='<div class="s-hr"><span class="d">Hours</span><span class="t">Set your hours in the portal</span></div>'; }
+    h+='</div></div></section>';
     // FOOTER
-    h+='<footer class="s-foot" data-block><span class="blocktag">Footer</span>© '+esc(d.name)+' · Booked with SalonVine</footer>';
+    h+='<footer class="s-foot" data-block><span class="blocktag">Footer</span>© '+new Date().getFullYear()+' '+esc(d.name)+' · Powered by Salon Vine</footer>';
 
     frame.innerHTML=h;
     // record originals
@@ -373,15 +407,30 @@
     var t=THEMES.find(function(x){return x.id===id;}); if(!t)return;
     if(!skip)snap();
     state.theme=id;
-    ['bg','surface','ink','soft','accent','line','hero'].forEach(function(k){frame.style.setProperty('--s-'+k,t[k]);});
+    /* the live site uses the salon's own accent if one is saved; picking a
+       theme here resets it to that theme's accent (published together) */
+    var keepOwn=skip&&changes['salon:accent']!==''&&DATA&&/^#[0-9a-f]{6}$/i.test(DATA.accent||'');
+    var acc=keepOwn?DATA.accent:t.accent;
+    if(!skip) state.accent=''; else state.accent=(acc!==t.accent)?acc:'';
+    var x=hexRgb(acc)||[0,0,0], lum=(0.2126*x[0]+0.7152*x[1]+0.0722*x[2])/255;
+    var vars={bg:t.bg,surface:t.surface,ink:t.ink,soft:t.soft,accent:acc,line:t.line,hero:t.hero,
+      blush:mixHex(acc,t.mode==='dark'?'#ffffff':t.bg,t.mode==='dark'?0.55:0.6),
+      onacc:lum>0.6?'#1c1917':'#ffffff',
+      band:t.mode==='dark'?mixHex(t.bg,'#000000',0.35):t.ink, bandink:t.mode==='dark'?t.ink:t.bg};
+    Object.keys(vars).forEach(function(k){frame.style.setProperty('--s-'+k,vars[k]);});
+    var hero=frame.querySelector('.s-hero');
+    if(hero && !((DATA&&(DATA.photos||[]).filter(Boolean).length)||(DATA&&DATA.heroImage))) hero.style.backgroundImage="url('"+STOCK+t.photo+"')";
     document.querySelectorAll('.sw').forEach(function(s){s.classList.toggle('on',s.dataset.t===id);});
-    if(!skip){ setChange('salon:theme',id,orig['__theme__']!==undefined?orig['__theme__']:(DATA?DATA.theme:'')); }
+    if(!skip){
+      setChange('salon:theme',id,orig['__theme__']!==undefined?orig['__theme__']:(DATA?DATA.theme:''));
+      if(DATA&&DATA.accent) setChange('salon:accent','',DATA.accent);
+    }
   }
   function buildSwatches(){
     var wrap=document.getElementById('swatches'); wrap.innerHTML='';
     THEMES.forEach(function(t){
       var b=document.createElement('button'); b.className='sw'; b.dataset.t=t.id;
-      b.innerHTML='<span class="prev"><i style="background:'+t.hero+'"></i><i style="background:'+t.accent+'"></i><i style="background:'+t.surface+'"></i></span><span class="lab">'+t.name+' <span class="tick">✓</span></span>';
+      b.innerHTML='<span class="prev"><i style="background:'+t.bg+'"></i><i style="background:'+t.accent+'"></i><i style="background:'+t.surface+'"></i></span><span class="lab">'+t.name+' <span class="tick">✓</span></span>';
       b.onclick=function(){applyTheme(t.id);};
       wrap.appendChild(b);
     });
@@ -439,7 +488,7 @@
 
   /* ---------- history ---------- */
   function snap(){ history.push({html:frame.innerHTML,theme:state.theme,changes:JSON.stringify(changes)}); if(history.length>40)history.shift(); future=[]; syncUndo(); }
-  function restore(s){ frame.innerHTML=s.html; state.theme=s.theme; applyTheme(s.theme,true); changes=JSON.parse(s.changes||'{}'); selected=null; renderSel(null); refreshPub(); }
+  function restore(s){ frame.innerHTML=s.html; state.theme=s.theme; changes=JSON.parse(s.changes||'{}'); applyTheme(s.theme,true); selected=null; renderSel(null); refreshPub(); }
   window.undo=function(){ if(!history.length)return; future.push({html:frame.innerHTML,theme:state.theme,changes:JSON.stringify(changes)}); restore(history.pop()); syncUndo(); };
   window.redo=function(){ if(!future.length)return; history.push({html:frame.innerHTML,theme:state.theme,changes:JSON.stringify(changes)}); restore(future.pop()); syncUndo(); };
   function syncUndo(){ document.getElementById('undo').disabled=!history.length; document.getElementById('redo').disabled=!future.length; }
@@ -447,7 +496,7 @@
 
   /* ---------- sections ---------- */
   function buildSecList(){
-    var names={services:'Services menu',team:'Team',about:'About',visit:'Hours & location'};
+    var names={services:'Services menu',team:'Team',book:'Booking',visit:'Hours & location'};
     var list=document.getElementById('seclist'); list.innerHTML='';
     Object.keys(names).forEach(function(k){
       if(!frame.querySelector('[data-sec="'+k+'"]'))return;
@@ -541,7 +590,9 @@
       .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
       .then(function(res){
         b.innerHTML='Publish <span class="chg" id="chgcount" hidden>0</span>';
-        if(res.ok&&res.j.ok){ changes={};
+        if(res.ok&&res.j.ok){
+          if(DATA){ if(payload['salon:theme']) DATA.theme=payload['salon:theme']; if('salon:accent' in payload) DATA.accent=payload['salon:accent']; }
+          changes={};
           frame.querySelectorAll('[data-edit]').forEach(function(el){ orig[el.getAttribute('data-edit')]=el.getAttribute('data-html')?el.innerHTML:el.textContent; });
           refreshPub(); toast('Published','Your site is live at salonvine.com/s/'+state.slug);
         } else { refreshPub(); toast('Couldn’t publish',(res.j&&res.j.error)||'Please try again.',true); }

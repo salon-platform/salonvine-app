@@ -22,7 +22,10 @@ const ALLOWED_ORIGINS = [
      return json(200, {...}, c.headers);            */
 export function cors(req) {
   const origin = (req && req.headers && req.headers.get('origin')) || '';
-  const allow = ALLOWED_ORIGINS.indexOf(origin) !== -1 ? origin : ALLOWED_ORIGINS[2];
+  /* every salon's own address (<name>.salonvine.com) serves the same booking
+     page, so it must be able to call these functions too */
+  const ok = ALLOWED_ORIGINS.indexOf(origin) !== -1 || /^https:\/\/[a-z0-9-]+\.salonvine\.com$/.test(origin);
+  const allow = ok ? origin : ALLOWED_ORIGINS[2];
   const headers = {
     'Access-Control-Allow-Origin': allow,
     'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',

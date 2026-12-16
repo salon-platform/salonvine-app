@@ -64,7 +64,8 @@
       method:method||'GET',
       headers:{'Content-Type':'application/json'},
       body: body?JSON.stringify(body):undefined,
-      credentials:'same-origin'
+      credentials:'same-origin',
+      cache:'no-store'
     }).then(function(r){
       return r.json().catch(function(){return {};}).then(function(j){ return {status:r.status,data:j}; });
     }).catch(function(){
@@ -199,6 +200,7 @@
     /* a new owner who hasn't added a card yet sees only the takeover step */
     if(S.takeover&&S.takeover.pending){ $('pgTitle').textContent='Take over this salon'; $('view').innerHTML=takeoverView(); return; }
     $('view').innerHTML=(VIEWS[S.route]||VIEWS.today)();
+    if(S.savedFlash){ var fid={sh:'shMsg',ph:'phMsg',pf:'pfMsg'}[S.savedFlash]; S.savedFlash=null; if(fid&&$(fid)) msg(fid,'Saved ✓',true); }
   }
   function takeoverView(){
     var tk=S.takeover||{};
@@ -270,12 +272,12 @@
        + '<p>Your last payment did not go through. Update it to keep your site and portal running.</p></div></div>';
     } else if(me && me.role==='admin' && S.billing===null){
       h+='<div class="banner todo"><span class="bi">⚑</span><div><b>Start your 30-day free trial</b>'
-       + '<p>'+esc(S.salon.name)+' is live. Add a card to start — nothing charged until day 31. <a href="#" onclick="startTrial(null);return false">Start now</a></p></div></div>';
+       + '<p>'+esc(S.salon.name)+' is live. Add a card to start — nothing charged until day 31. <a href="#" onclick="startTrial(null);return false">Start now</a> · <a href="#" onclick="go(\'account\');return false">Have a promo code?</a></p></div></div>';
     }
 
     if(me && me.role==='admin' && S.pay && !S.pay.connected && S.pay.planAllows){
       h+='<div class="banner todo"><span class="bi">$</span><div><b>Deposits are not switched on</b>'
-       + '<p>Turn them on so a no-show costs them instead of you.</p></div></div>';
+       + '<p>Turn them on so a no-show costs them instead of you. <a href="#" onclick="go(\'payments\');return false">Connect Stripe &amp; set up deposits</a></p></div></div>';
     }
 
     h+='<div class="tiles">'
@@ -874,7 +876,7 @@
 
   VIEWS.staff=function(){
     var h=ownersCard();
-    h+='<div class="card"><h2>Add a stylist</h2><p class="sub">She gets an invite by email and text — she taps it, sets a password, done. Use the same name that shows on your booking site.</p>'
+    h+='<div class="card"><h2>Add a stylist</h2><p class="sub">They get an invite by email and text — they tap it, set a password, and they\'re in. Use the same name that shows on your booking site.</p>'
      + '<div class="fld"><label for="ns-name">Full name</label><input id="ns-name" type="text" placeholder="e.g. Alexis Morris"></div>'
      + '<div class="fld"><label for="ns-email">Email</label><input id="ns-email" type="email" inputmode="email"></div>'
      + '<div class="fld"><label for="ns-phone">Cell number (for the text invite)</label><input id="ns-phone" type="tel" inputmode="tel" placeholder="optional"></div>'
@@ -1060,9 +1062,21 @@
     var b=S.billing;
     var h='<div class="card"><h2>SalonVine subscription</h2><p class="sub">30 days free, then your plan’s monthly price. Cancel any time. Change the card, plan or billing email on Stripe\'s billing page below — a new owner puts their own card there and the plan carries on with no gap.</p>';
     if(b===undefined){ return h+empty('⚑','Loading…')+'</div>'; }
+    var planKey=String((S.pay&&S.pay.plan)||S.salon.plan||'').toLowerCase();
+    var planLabel={studio:'Studio',pro:'Studio Pro',elite:'Studio Elite'}[planKey]||'—';
+    var planPrice={studio:'$19/month',pro:'$39/month',elite:'$59/month'}[planKey]||'';
+    if(b && (b.status==='comped')){
+      return '<div class="card"><h2>SalonVine subscription</h2>'
+       + '<div class="fgrid"><dt>Plan</dt><dd>'+esc(planLabel)+'</dd>'
+       + '<dt>Price</dt><dd><span class="chip live">Free forever'+(b.promo?' ('+esc(b.promo)+')':'')+'</span></dd></div>'
+       + '<p class="hint">Your promo code covers SalonVine for good — no card needed and nothing will ever be charged.</p></div>';
+    }
     if(!b){
-      h+='<p class="hint">'+esc(S.salon.name)+' is live. Add a card to start your 30 days free — nothing is charged until day 31, and cancelling before then costs you nothing.</p>'
-       + '<button class="btn" onclick="startTrial(this)">Start free trial</button>';
+      h+='<div class="fgrid"><dt>Plan</dt><dd>'+esc(planLabel)+(planPrice?' — '+esc(planPrice)+' after 30 days free':'')+'</dd></div>'
+       + '<p class="hint">'+esc(S.salon.name)+' is live. Add a card to start your 30 days free — nothing is charged until day 31, and cancelling before then costs you nothing.</p>'
+       + '<div class="vacts"><button class="btn" onclick="startTrial(this)">Start free trial</button></div>'
+       + (me&&me.role==='admin'?'<div class="frow" style="margin-top:14px"><div class="fld"><label for="promo-code">Have a promo code?</label><input id="promo-code" autocomplete="off" style="text-transform:uppercase" placeholder="e.g. FRIENDSFREE"></div></div>'
+       + '<div class="vacts"><button class="btn ghost" onclick="redeemPromo(this)">Apply code</button></div><p class="msg" id="promoMsg"></p>':'');
     } else {
       var st=String(b.status||'');
       var cls = st==='active'||st==='trialing' ? 'live' : st==='past_due' ? 'critc' : 'neut';
@@ -1083,6 +1097,22 @@
      calendar. List view: the old upcoming / past list. Tap an empty slot to
      add an appointment or block time off; tap a block to act on it. */
   var CAL_START=6*60, CAL_END=21*60, CAL_PX=1.4;          /* px per minute */
+  /* The grid shows opening hours plus an hour either side (and stretches
+     for anything booked outside them), instead of a fixed 6am–9pm. */
+  function calFitRange(){
+    var sh=((S.calx&&S.calx.salonHours)||[]).filter(function(h){return !h.closed&&h.opens&&h.closes;});
+    var toMin=function(t){ var m=/^(\d{1,2}):(\d{2})/.exec(String(t||'')); return m?(+m[1])*60+(+m[2]):null; };
+    var lo=null, hi=null;
+    sh.forEach(function(h){ var a=toMin(h.opens), b=toMin(h.closes); if(a!=null&&(lo==null||a<lo)) lo=a; if(b!=null&&(hi==null||b>hi)) hi=b; });
+    (S.bookings||[]).forEach(function(b){
+      if(!b.startsAt) return; var d=new Date(b.startsAt), e=new Date(b.endsAt||b.startsAt);
+      var a=d.getHours()*60+d.getMinutes(), z=e.getHours()*60+e.getMinutes()||a+30;
+      if(lo==null||a<lo) lo=a; if(hi==null||z>hi) hi=z;
+    });
+    if(lo==null||hi==null){ CAL_START=8*60; CAL_END=19*60; return; }
+    CAL_START=Math.max(0,Math.floor((lo-60)/60)*60); CAL_END=Math.min(24*60,Math.ceil((hi+60)/60)*60);
+    if(CAL_END-CAL_START<6*60) CAL_END=Math.min(24*60,CAL_START+6*60);
+  }
   function calState(){
     if(!S.cal){ var d=new Date(); d.setHours(0,0,0,0); S.cal={mode:'day',date:d.getTime(),staff:'all'}; }
     return S.cal;
@@ -1098,7 +1128,8 @@
   /* team members: the stylist table when we have it, else whoever has bookings */
   function calStaff(){
     var out=[], seen={};
-    ((S.calx&&S.calx.stylists)||[]).forEach(function(t){ var n=String(t.name||'').trim(); if(n&&!seen[n]){ seen[n]=1; out.push({id:t.id,name:n}); } });
+    ((S.calx&&S.calx.stylists)||[]).forEach(function(t){ var n=String(t.name||'').trim(); if(n&&!seen[n]){ seen[n]=1; out.push({id:t.id,name:n,invited:!!t.invited}); } });
+    out.sort(function(a,b){ return (a.invited?1:0)-(b.invited?1:0); });
     (S.bookings||[]).forEach(function(b){ var n=String(b.stylist||'').trim(); if(n&&!seen[n]){ seen[n]=1; out.push({id:null,name:n}); } });
     if(!out.length) out.push({id:null,name:me&&me.name?me.name:'Team'});
     return out;
@@ -1172,6 +1203,7 @@
     openCalAdd({day:Number(col.getAttribute('data-day')), min:min, staff:col.getAttribute('data-staff')||''});
   };
   VIEWS.calendar=function(){
+    calFitRange();
     var c=calState(), all=(S.bookings||[]).filter(function(b){return b&&b.startsAt&&String(b.status||'').toLowerCase()!=='canceled';});
     var staff=calStaff(), names=staff.map(function(x){return x.name;});
     var d=new Date(c.date), today=calDay(Date.now());
@@ -1315,16 +1347,29 @@
   };
   window.openCalAdd=function(pre){
     pre=pre||{};
-    var c=calState(), day=pre.day||c.date, min=pre.min!=null?pre.min:10*60;
+    var c=calState(), day=pre.day||c.date;
     var staff=calStaff().filter(function(x){return x.id;});
     var picked=pre.staff||(c.staff!=='all'?c.staff:'');
+    /* default to someone who can actually take it: me if I'm on the team, else the first accepted person */
+    if(!picked){ var mine=staff.filter(function(x){return !x.invited&&me&&String(x.name).toLowerCase()===String(me.name||'').toLowerCase();})[0];
+      var first=staff.filter(function(x){return !x.invited;})[0]; picked=(mine||first||staff[0]||{}).name||''; }
+    /* default time: the spot that was tapped; else the next quarter hour today; else opening time */
+    var min=pre.min;
+    if(min==null){
+      var sh=((S.calx&&S.calx.salonHours)||[]).filter(function(h){return h.weekday===new Date(day).getDay()&&!h.closed;})[0];
+      var open=sh&&/^(\d{1,2}):(\d{2})/.test(sh.opens)?(+sh.opens.slice(0,2))*60+(+sh.opens.slice(3,5)):9*60;
+      min=open;
+      if(calDay(Date.now())===calDay(day)){ var n=new Date(); min=Math.max(open,Math.ceil((n.getHours()*60+n.getMinutes())/15)*15); }
+      min=Math.min(min,23*60);
+    }
+    var dmin=calISO(Date.now()-365*864e5), dmax=calISO(Date.now()+2*365*864e5);
     if(!S.calx){ loadCalExtra().then(function(){ openCalAdd(pre); }); return openModal('<h3>Add</h3><p class="msub">One second…</p>'); }
     var pc=pre.client||{};
     var h='<h3>Add to the calendar</h3>'
       + '<div class="seg" style="margin:6px 0 10px"><button class="on" id="ca-tab-appt" onclick="calAddTab(\'appt\')">Appointment</button><button id="ca-tab-off" onclick="calAddTab(\'off\')">Time off</button></div>'
       + '<div id="ca-appt">'
-      + '<div class="fld"><label for="ca-sty">With</label><select id="ca-sty">'+staff.map(function(x){return '<option value="'+esc(x.id)+'"'+(x.name===picked?' selected':'')+'>'+esc(x.name)+'</option>';}).join('')+'</select></div>'
-      + '<div class="frow"><div class="fld"><label for="ca-date">Date</label><input id="ca-date" type="date" value="'+calISO(day)+'"></div>'
+      + '<div class="fld"><label for="ca-sty">With</label><select id="ca-sty">'+staff.map(function(x){return '<option value="'+esc(x.id)+'"'+(x.name===picked?' selected':'')+(x.invited?' data-invited="1"':'')+'>'+esc(x.name)+(x.invited?' (invited — hasn\'t joined yet)':'')+'</option>';}).join('')+'</select></div>'
+      + '<div class="frow"><div class="fld"><label for="ca-date">Date</label><input id="ca-date" type="date" min="'+dmin+'" max="'+dmax+'" value="'+calISO(day)+'"></div>'
       + '<div class="fld"><label for="ca-start">Start</label><input id="ca-start" type="time" step="300" value="'+calHM(min)+'"></div>'
       + '<div class="fld"><label for="ca-min">Minutes</label><input id="ca-min" type="number" min="5" step="5" value="60"></div></div>'
       + '<div class="fld"><label for="ca-name">Client name</label><input id="ca-name" placeholder="Walk-in" value="'+esc(pc.name||'')+'"></div>'
@@ -1337,8 +1382,8 @@
       + '<div id="ca-off" class="hidden">'
       + '<div class="fld"><label for="co-sty">Who</label><select id="co-sty">'+staff.map(function(x){return '<option value="'+esc(x.id)+'"'+(x.name===picked?' selected':'')+'>'+esc(x.name)+'</option>';}).join('')+(me&&me.role==='admin'?'<option value="salon">— Whole salon closed —</option>':'')+'</select></div>'
       + '<label class="chkrow" style="margin-top:12px"><input type="checkbox" id="co-allday" checked onchange="calOffAllDay()"> All day</label>'
-      + '<div class="frow"><div class="fld"><label for="co-from">From</label><input id="co-from" type="date" value="'+calISO(day)+'"></div><div class="fld co-time"><label for="co-fromt">Time</label><input id="co-fromt" type="time" step="300" value="'+calHM(min)+'"></div></div>'
-      + '<div class="frow"><div class="fld"><label for="co-to">To</label><input id="co-to" type="date" value="'+calISO(day)+'"></div><div class="fld co-time"><label for="co-tot">Time</label><input id="co-tot" type="time" step="300" value="'+calHM(Math.min(min+60,23*60+55))+'"></div></div>'
+      + '<div class="frow"><div class="fld"><label for="co-from">From</label><input id="co-from" type="date" min="'+dmin+'" max="'+dmax+'" value="'+calISO(day)+'"></div><div class="fld co-time"><label for="co-fromt">Time</label><input id="co-fromt" type="time" step="300" value="'+calHM(min)+'"></div></div>'
+      + '<div class="frow"><div class="fld"><label for="co-to">To</label><input id="co-to" type="date" min="'+dmin+'" max="'+dmax+'" value="'+calISO(day)+'"></div><div class="fld co-time"><label for="co-tot">Time</label><input id="co-tot" type="time" step="300" value="'+calHM(Math.min(min+60,23*60+55))+'"></div></div>'
       + '<div class="fld"><label for="co-reason">Reason (optional)</label><input id="co-reason" placeholder="Vacation, sick day, training…"></div>'
       + '<div class="mact"><button class="btn" onclick="calOffSave(this)">Block this time</button><button class="btn ghost" onclick="closeModal()">Cancel</button></div><p class="msg" id="coMsg"></p>'
       + '</div>';
@@ -1351,12 +1396,20 @@
     $('ca-tab-appt').classList.toggle('on',t==='appt'); $('ca-tab-off').classList.toggle('on',t==='off');
   };
   window.calOffAllDay=function(){ var all=$('co-allday')&&$('co-allday').checked; document.querySelectorAll('.co-time').forEach(function(el){ el.classList.toggle('hidden',!!all); }); };
-  window.calAddSave=function(btn){
-    hideMsg('caMsg'); btn.disabled=true;
+  function goodDate(v){ var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v||'')); if(!m) return false; var y=+m[1]; return y>=2000&&y<=2100&&!isNaN(new Date(v+'T00:00:00')); }
+  window.calAddSave=function(btn,allowInvited){
+    hideMsg('caMsg');
+    if(!goodDate($('ca-date').value)) return msg('caMsg','That date doesn\'t look right — pick it from the calendar.');
+    if(!$('ca-start').value) return msg('caMsg','Pick a start time.');
+    btn.disabled=true;
     var ids=[]; document.querySelectorAll('.svcchk:checked').forEach(function(x){ ids.push(x.value); });
     api('calendar-edit','POST',{slug:slug,action:'add',stylistId:$('ca-sty').value,date:$('ca-date').value,start:$('ca-start').value,minutes:Number($('ca-min').value)||60,
-      clientName:$('ca-name').value.trim(),phone:$('ca-phone').value.trim(),email:$('ca-email').value.trim(),serviceIds:ids,note:$('ca-note').value.trim(),notify:$('ca-notify').checked}).then(function(r){
+      clientName:$('ca-name').value.trim(),phone:$('ca-phone').value.trim(),email:$('ca-email').value.trim(),serviceIds:ids,note:$('ca-note').value.trim(),notify:$('ca-notify').checked,allowInvited:!!allowInvited}).then(function(r){
       btn.disabled=false;
+      if(r.data&&r.data.invited&&!allowInvited){
+        if(confirm(r.data.error.replace(/ Book with.*$/,'')+'\n\nBook it with them anyway?')) return calAddSave(btn,true);
+        return msg('caMsg','Pick someone who has joined, or book anyway.');
+      }
       if(!(r.status===200&&r.data.ok)) return msg('caMsg',(r.data&&r.data.error)||'Could not add that.');
       closeModal(); toast(r.data.notified?'Added — confirmation sent':'Added','ok');
       var d=new Date($('ca-date').value+'T00:00:00'); if(!isNaN(d)) calState().date=d.getTime();
@@ -1366,6 +1419,7 @@
   window.calOffSave=function(btn){
     hideMsg('coMsg'); btn.disabled=true;
     var all=$('co-allday').checked, f=$('co-from').value, t=$('co-to').value||f;
+    if(!goodDate(f)||!goodDate(t)){ btn.disabled=false; return msg('coMsg','Those dates don\'t look right — pick them from the calendar.'); }
     var from=new Date(f+'T'+(all?'00:00':$('co-fromt').value||'00:00')+':00'), to=new Date(t+'T'+(all?'23:59':$('co-tot').value||'23:59')+':00');
     if(isNaN(from)||isNaN(to)){ btn.disabled=false; return msg('coMsg','Pick the dates first.'); }
     api('calendar-edit','POST',{slug:slug,action:'timeoff',stylistId:$('co-sty').value,startsAt:from.toISOString(),endsAt:to.toISOString(),reason:$('co-reason').value.trim()}).then(function(r){
@@ -1393,8 +1447,8 @@
   };
   function loadCalExtra(){
     return api('calendar-edit?slug='+encodeURIComponent(slug)).then(function(r){
-      if(r.status===200&&r.data.ok) S.calx={stylists:r.data.stylists||[],services:r.data.services||[],timeOff:r.data.timeOff||[],closures:r.data.closures||[]};
-      else if(!S.calx) S.calx={stylists:[],services:[],timeOff:[],closures:[]};
+      if(r.status===200&&r.data.ok) S.calx={stylists:r.data.stylists||[],services:r.data.services||[],timeOff:r.data.timeOff||[],closures:r.data.closures||[],salonHours:r.data.salonHours||[]};
+      else if(!S.calx) S.calx={stylists:[],services:[],timeOff:[],closures:[],salonHours:[]};
       if(S.route==='calendar') render();
     });
   }
@@ -1414,6 +1468,38 @@
   /* ---- the salon's opening hours (owner) ----
      The booking site only offers times inside BOTH these hours and each
      person's own working hours, so a salon with none set can't be booked. */
+  /* ---- Booking settings (owner): notice, emails, alerts ---- */
+  function bookingRulesCard(){
+    var r=S.rules;
+    if(r===undefined){ loadRules(); return '<div class="card"><h2>Booking settings</h2>'+empty('⚙','Loading…')+'</div>'; }
+    r=r||{noticeHours:0,confirmNote:'',ownerAlerts:true};
+    var pol=S.pay||{}, win=pol.cancelWindowHours;
+    var opts=[[0,'Any open time (no minimum)'],[1,'1 hour'],[2,'2 hours'],[3,'3 hours'],[4,'4 hours'],[12,'12 hours'],[24,'1 day'],[48,'2 days']];
+    if(opts.every(function(o){return o[0]!==Number(r.noticeHours);})) opts.push([Number(r.noticeHours),r.noticeHours+' hours']);
+    return '<div class="card"><h2>Booking settings</h2><p class="sub">How online booking works for your clients.</p>'
+      + '<div class="fld"><label for="br-notice">Minimum notice for online bookings</label><select id="br-notice">'+opts.map(function(o){return '<option value="'+o[0]+'"'+(Number(r.noticeHours)===o[0]?' selected':'')+'>'+esc(o[1])+'</option>';}).join('')+'</select>'
+      + '<p class="hint" style="margin:4px 0 0">Clients can\'t book online closer than this. Same-day clients see your phone number to call or text.</p></div>'
+      + '<div class="fld"><label>Cancellation policy</label><p class="hint" style="margin:2px 0 0">'+(win!=null?'Free cancellation up to <b>'+esc(win)+' hours</b> before. ':'')+'Deposits, the no-show fee and the free-cancellation window are set under <a href="#" onclick="go(\'payments\');return false">Payments</a>. Clients can change or cancel online from the link in their emails until that deadline.</p></div>'
+      + '<div class="fld"><label>Reminders</label><p class="hint" style="margin:2px 0 0">Every confirmed client gets a reminder email the day before, with links to change the time or cancel.</p></div>'
+      + '<div class="fld"><label for="br-note">Note added to confirmation &amp; reminder emails</label><textarea id="br-note" rows="3" maxlength="500" placeholder="e.g. Free parking behind the building. Please arrive with clean, dry hair.">'+esc(r.confirmNote||'')+'</textarea></div>'
+      + '<label class="chkrow" style="margin-top:10px"><input type="checkbox" id="br-alerts"'+(r.ownerAlerts!==false?' checked':'')+'> Email me about every new online booking (each stylist always gets their own)</label>'
+      + '<div class="vacts" style="margin-top:10px"><button class="btn" onclick="saveRules(this)">Save booking settings</button></div><p class="msg" id="brMsg"></p></div>';
+  }
+  function loadRules(){
+    if(S.rulesLoading) return; S.rulesLoading=true;
+    api('booking-rules?slug='+encodeURIComponent(slug)+'&full=1').then(function(r){
+      S.rulesLoading=false; S.rules=(r.status===200&&r.data.ok)?r.data.rules:null;
+      if(S.route==='availability') render();
+    });
+  }
+  window.saveRules=function(btn){
+    hideMsg('brMsg'); btn.disabled=true;
+    api('booking-rules','POST',{slug:slug,noticeHours:Number($('br-notice').value)||0,confirmNote:$('br-note').value,ownerAlerts:$('br-alerts').checked}).then(function(r){
+      btn.disabled=false;
+      if(!(r.status===200&&r.data.ok)) return msg('brMsg',(r.data&&r.data.error)||'Could not save.');
+      S.rules=r.data.rules; msg('brMsg','Saved ✓ — live on your booking page now',true); toast('Booking settings saved','ok');
+    });
+  };
   function salonHoursCard(a){
     var sh={}; (a.salonHours||[]).forEach(function(x){ sh[Number(x.weekday)]=x; });
     var anyOpen=Object.keys(sh).some(function(k){ return !sh[k].closed; });
@@ -1430,7 +1516,7 @@
         + ' <span class="hint" style="margin:0">to</span> '
         + '<input type="time" step="900" class="sh-to" data-wd="'+wd+'" value="'+to+'"'+(open?'':' disabled')+' style="padding:5px"></span></div>';
     }
-    h+='</div><div class="vacts" style="margin-top:8px"><button class="btn" onclick="salonHoursSave(this)">Save opening hours</button></div><p class="msg" id="shMsg"></p></div>';
+    h+='</div><div class="vacts" style="margin-top:8px"><button class="btn" onclick="salonHoursSave(this)">Save salon opening hours</button></div><p class="msg" id="shMsg"></p></div>';
     return h;
   }
   window.salonHoursSave=function(btn){
@@ -1447,7 +1533,7 @@
       btn.disabled=false;
       if(!(r.status===200&&r.data.ok)) return msg('shMsg',(r.data&&r.data.error)||'Could not save the hours.');
       S.avail={mine:r.data.mine,team:r.data.team||[],services:r.data.services||[],salonHours:r.data.salonHours||[]};
-      toast('Opening hours saved — they\'re live on your site','ok'); if(window.loadCalExtra) loadCalExtra(); render();
+      toast('Opening hours saved — they\'re live on your site','ok'); S.savedFlash='sh'; if(window.loadCalExtra) loadCalExtra(); render();
     });
   };
 
@@ -1457,10 +1543,11 @@
      "no openings" every day, which is exactly the trap we're closing. */
   var HDAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   function hoursEditor(p, a, inline){
-    var whom = inline ? 'she takes' : 'you take';
+    var whom = inline ? 'they take' : 'you take';
     var salon={}; (a.salonHours||[]).forEach(function(h){ salon[Number(h.weekday)]=h; });
     var mine={}; (p.hours||[]).forEach(function(h){ mine[Number(h.weekday)]={opens:h.opens,closes:h.closes}; });
-    var h='<label style="margin-top:16px">Working hours</label>'
+    var who1=inline?(String(p.name||'').split(' ')[0]+'\'s'):'My';
+    var h='<label style="margin-top:16px">'+(inline?esc(who1)+' working hours':'My working hours')+'</label>'
       + '<p class="hint" style="margin:0 0 8px">The days and times '+whom+' bookings. Clients only see openings inside these hours — a day left off shows nothing on the booking site.</p>'
       + '<div class="hrs">';
     for(var wd=0; wd<7; wd++){
@@ -1474,7 +1561,7 @@
         + '<input type="time" step="900" class="ph-to" data-wd="'+wd+'" value="'+to+'"'+(open?'':' disabled')+' style="padding:5px"></span></div>';
     }
     h+='</div>'
-      + '<div class="vacts" style="margin-top:8px"><button class="btn" onclick="profSaveHours(\''+esc(p.id)+'\',this)">Save hours</button>'
+      + '<div class="vacts" style="margin-top:8px"><button class="btn" onclick="profSaveHours(\''+esc(p.id)+'\',this)">Save '+(inline?esc(who1)+' hours':'my hours')+'</button>'
       + '<button class="btn ghost" onclick="profDefaultHours(\''+esc(p.id)+'\',this)">Use salon hours</button></div>'
       + '<p class="msg" id="phMsg"></p>';
     return h;
@@ -1494,7 +1581,7 @@
       btn.disabled=false;
       if(!(r.status===200&&r.data.ok)) return msg('phMsg',(r.data&&r.data.error)||'Could not save hours.');
       S.avail={mine:r.data.mine,team:r.data.team||[],services:r.data.services||[],salonHours:r.data.salonHours||(S.avail&&S.avail.salonHours)||[]};
-      toast('Hours saved','ok'); if(window.loadCalExtra) loadCalExtra(); render();
+      toast('Hours saved','ok'); S.savedFlash='ph'; if(window.loadCalExtra) loadCalExtra(); render();
     });
   };
   window.profDefaultHours=function(id,btn){
@@ -1525,27 +1612,32 @@
       + '<div class="frow"><div class="fld"><label for="pf-ig">Instagram</label><input id="pf-ig" placeholder="yourhandle" value="'+esc(p.instagram)+'"></div>'
       + '<div class="fld"><label for="pf-mode">How clients book</label><select id="pf-mode"><option value="instant"'+(p.bookingMode!=='request'?' selected':'')+'>Book instantly</option><option value="request"'+(p.bookingMode==='request'?' selected':'')+'>Ask first (stylist confirms)</option></select></div></div>'
       + hoursEditor(p, a, inline)
-      + '<label style="margin-top:16px">Services offered</label><p class="hint" style="margin:0 0 6px">'+(inline?'Tick what she does. Change the price or minutes if hers differ from the salon\'s menu.':'Tick what you do. Change the price or minutes if yours differ from the salon\'s menu.')+'</p>';
+      + '<label style="margin-top:16px">Services offered</label><p class="hint" style="margin:0 0 6px">'+(inline?'Tick what they do. Change the price or minutes if theirs differ from the salon\'s menu.':'Tick what you do. Change the price or minutes if yours differ from the salon\'s menu.')+'</p>';
+    var anyDiff=false;
     if(!svcs.length) h+='<p class="hint">No services on the menu yet — the owner adds them under Services.</p>';
     else{
       h+='<div class="svclist" style="max-height:none">';
       svcs.forEach(function(sv){
         if(sv.category!==cat){ cat=sv.category; if(cat) h+='<div class="svccat">'+esc(cat)+'</div>'; }
         var o=offer[sv.id];
-        h+='<div class="svcrow"><label class="svcopt" style="flex:1"><input type="checkbox" class="pf-svc" value="'+esc(sv.id)+'"'+(o?' checked':'')+' onchange="this.closest(\'.svcrow\').classList.toggle(\'on\',this.checked)"> <span>'+esc(sv.name)+'</span></label>'
-          + '<span class="svcnum">$<input type="number" min="0" step="1" class="pf-price" data-id="'+esc(sv.id)+'" value="'+money(o?o.priceCents:sv.priceCents)+'"></span>'
-          + '<span class="svcnum"><input type="number" min="5" step="5" class="pf-min" data-id="'+esc(sv.id)+'" value="'+(o?o.minutes:sv.minutes)+'"> min</span></div>';
+        var diff=o&&((Number(o.minutes||0)!==Number(sv.minutes||0))||(Number(o.priceCents||0)!==Number(sv.priceCents||0)));
+        if(diff) anyDiff=true;
+        h+='<div class="svcrow"><label class="svcopt" style="flex:1"><input type="checkbox" class="pf-svc" value="'+esc(sv.id)+'"'+(o?' checked':'')+' onchange="this.closest(\'.svcrow\').classList.toggle(\'on\',this.checked)"> <span>'+esc(sv.name)+'</span>'
+          + (diff?' <span class="hint" style="margin:0;font-size:.78rem;color:var(--warn,#b3541e)" title="Different from the salon menu">menu: '+(sv.priceCents?'$'+money(sv.priceCents)+' · ':'')+esc(sv.minutes)+' min</span>':'')+'</label>'
+          + '<span class="svcnum">$<input type="number" min="0" step="1" class="pf-price" data-id="'+esc(sv.id)+'" data-menu="'+money(sv.priceCents)+'" value="'+money(o?o.priceCents:sv.priceCents)+'"></span>'
+          + '<span class="svcnum"><input type="number" min="5" step="5" class="pf-min" data-id="'+esc(sv.id)+'" data-menu="'+esc(sv.minutes)+'" value="'+(o?o.minutes:sv.minutes)+'"> min</span></div>';
       });
       h+='</div>';
+      if(anyDiff) h+='<p class="hint" style="margin:6px 0 0">Some prices or lengths differ from the salon menu (shown in orange). <a href="#" onclick="profMatchMenu();return false">Use the menu’s prices and lengths</a>, then save.</p>';
     }
     var cats=[]; svcs.forEach(function(sv){ if(sv.category&&cats.indexOf(sv.category)<0) cats.push(sv.category); });
-    h+='<div class="svcadd"><b>Offer something that isn\'t on the list?</b><p class="hint" style="margin:2px 0 8px">Add it here — it goes on the salon\'s menu under the category you pick, bookable with '+(inline?'her':'you')+'.</p>'
+    h+='<div class="svcadd"><b>Offer something that isn\'t on the list?</b><p class="hint" style="margin:2px 0 8px">Add it here — it goes on the salon\'s menu under the category you pick, bookable with '+(inline?'them':'you')+'.</p>'
       + '<div class="frow"><div class="fld" style="margin-top:0;flex:2"><label for="ns-svc">Service</label><input id="ns-svc" placeholder="e.g. Lash lift"></div>'
       + '<div class="fld" style="margin-top:0"><label for="ns-cat">Category</label><input id="ns-cat" list="ns-cats" placeholder="Nails, Color…"><datalist id="ns-cats">'+cats.map(function(c){return '<option value="'+esc(c)+'">';}).join('')+'</datalist></div>'
       + '<div class="fld" style="margin-top:0;flex:0 0 90px"><label for="ns-price">Price $</label><input id="ns-price" type="number" min="0" step="1"></div>'
       + '<div class="fld" style="margin-top:0;flex:0 0 90px"><label for="ns-min">Minutes</label><input id="ns-min" type="number" min="5" step="5" value="60"></div></div>'
       + '<button class="btn ghost sm" style="margin-top:8px" onclick="profAddService(\''+esc(p.id)+'\',this)">Add service</button></div>';
-    h+='<div class="vacts"><button class="btn" onclick="profSave(\''+esc(p.id)+'\',this)">Save '+(inline?'card':'my card')+'</button>'+(inline?'<button class="btn ghost" onclick="profSelect(null)">Close</button>':'')+'</div><p class="msg" id="pfMsg"></p></div>';
+    h+='<div class="vacts"><button class="btn" onclick="profSave(\''+esc(p.id)+'\',this)">Save '+(inline?esc(String(p.name||'').split(' ')[0])+'\'s card':'my card')+'</button>'+(inline?'<button class="btn ghost" onclick="profSelect(null)">Close</button>':'')+'</div><p class="msg" id="pfMsg"></p></div>';
     return h;
   }
   VIEWS.availability=function(){
@@ -1555,7 +1647,8 @@
     var isAdmin=me&&me.role==='admin', h='';
     if(isAdmin){
       h+=salonHoursCard(a);
-      h+='<div class="card"><h2>Team</h2><p class="sub">Tap a person to open her card and make changes, or switch her bookings on and off. Off means she disappears from the booking site until it\'s turned back on; what\'s already on her calendar stays.</p>';
+      h+=bookingRulesCard();
+      h+='<div class="card"><h2>Team</h2><p class="sub">Tap a person to open their card and make changes, or switch their bookings on and off. Off means they disappear from the booking site until it\'s turned back on; what\'s already on their calendar stays.</p>';
       var team=a.team||[];
       if(!team.length) h+='<p class="hint">No team members yet — add one under Staff.</p>';
       else{
@@ -1575,7 +1668,7 @@
   };
   function availCard(p, canEdit, selected){
     return '<div class="li static'+(selected?' sel':'')+'"><div class="av">'+(p.photoUrl?'<img src="'+esc(p.photoUrl)+'" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">':esc(initials(p.name)))+'</div>'
-      + '<div class="bd" style="cursor:pointer" onclick="profSelect(\''+esc(p.id)+'\')"><div class="t1">'+esc(p.name)+' '+(p.accepting?'<span class="chip live">Taking bookings</span>':'<span class="chip critc">Not taking bookings</span>')+'</div>'
+      + '<div class="bd" style="cursor:pointer" onclick="profSelect(\''+esc(p.id)+'\')"><div class="t1">'+esc(p.name)+' '+(p.invited?'<span class="chip warnc" title="Invite sent — they haven\'t set a password yet. You can set their hours and services now.">Invited</span> ':'')+(p.accepting?'<span class="chip live">Taking bookings</span>':'<span class="chip critc">Not taking bookings</span>')+'</div>'
       + '<div class="t2">'+esc(p.role||'')+(p.specialty?' · '+esc(p.specialty):'')+(!p.photoUrl||!p.bio?' · <span style="color:var(--warn)">card not finished</span>':'')+'</div></div>'
       + (canEdit?'<div class="vacts"><button class="btn ghost sm" onclick="profSelect(\''+esc(p.id)+'\')">'+(selected?'Close':'Edit')+'</button><button class="btn '+(p.accepting?'ghost':'')+' sm" onclick="setAvail(\''+esc(p.id)+'\','+(p.accepting?'false':'true')+',this)">'+(p.accepting?'Turn off':'Turn on')+'</button></div>':'')
       + '</div>';
@@ -1589,8 +1682,12 @@
       btn.disabled=false;
       if(!(r.status===200&&r.data.ok)) return msg('pfMsg',(r.data&&r.data.error)||'Could not save.');
       S.avail={mine:r.data.mine,team:r.data.team||[],services:r.data.services||[],salonHours:r.data.salonHours||(S.avail&&S.avail.salonHours)||[]};
-      toast('Saved','ok'); loadCalExtra(); render();
+      toast('Saved','ok'); S.savedFlash='pf'; loadCalExtra(); render();
     });
+  };
+  window.profMatchMenu=function(){
+    document.querySelectorAll('.pf-price[data-menu],.pf-min[data-menu]').forEach(function(x){ x.value=x.getAttribute('data-menu'); });
+    toast('Menu prices and lengths filled in — tap Save to keep them','ok');
   };
   function profOffers(){
     var offers=[]; document.querySelectorAll('.pf-svc:checked').forEach(function(x){
@@ -1786,7 +1883,12 @@
     api('products','POST',{slug:slug,name:$('np-name').value.trim(),sku:$('np-sku').value.trim(),
       price:$('np-price').value,stock:$('np-stock').value}).then(function(r){
       btn.disabled=false;
-      if(r.status===200&&r.data.ok){ S.products=undefined; toast('Product added','ok'); loadProducts(); }
+      if(r.status===200&&r.data.ok){
+        /* show it straight away and clear the form so it can't be added twice */
+        if(r.data.product){ S.products=(S.products||[]).filter(function(p){return p.id!==r.data.product.id;}).concat([r.data.product]); }
+        ['np-name','np-sku','np-price','np-stock'].forEach(function(id){ if($(id)) $(id).value=''; });
+        toast('Product added','ok'); render(); loadProducts();
+      }
       else msg('prodMsg', r.data.error||'Could not add that.');
     });
   };
@@ -1909,14 +2011,26 @@
     var h='<div class="card"><div class="rowbtw"><div><h2>Services &amp; prices</h2>'
      + '<p class="sub">This is the menu clients see on your booking page.</p></div>'
      + '<button class="btn ghost sm" onclick="window.open(\''+esc(S.salon.url)+'\',\'_blank\')">View my site</button></div>'
+     + svcHeadRow()
      + '<div id="svcRows">'+svc.map(svcRow).join('')+'</div>'
      + '<div class="vacts"><button class="btn ghost" onclick="addSvcRow()">+ Add a service</button>'
      + '<button class="btn" onclick="saveServices(this)">Save services</button></div>'
      + '<p class="msg" id="svcMsg"></p>'
      + (svcDepOn()?'<p class="hint"><b>Deposit</b> per service: “default” uses the deposit set on the Payments screen; pick “No deposit” to skip one, or set its own $ amount or %.</p>':'')
-     + '<p class="hint">Name · category · price · minutes. Leave a price blank if it varies — the menu just shows the name. Minutes is how long a booking takes (a stylist can set her own under My profile). Changes go live on your site straight away.</p>';
+     + '<p class="hint">Name · category · price · minutes. Leave a price blank if it varies — the menu just shows the name. Minutes is how long a booking takes (a stylist can set their own under My profile). Changes go live on your site straight away.</p>';
     return h+'</div>';
   };
+  /* column labels built from the same elements as a row, so they line up at every width */
+  function svcHeadRow(){
+    var st=' tabindex="-1" aria-hidden="true" readonly style="border:none;background:transparent;min-height:0;padding:0 12px;font-size:.72rem;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-soft,#7a7066);pointer-events:none';
+    return '<div class="svcrow svchead" style="margin-bottom:2px">'
+      + '<input class="svc-n" value="Service"'+st+'">'
+      + '<input class="svc-c" value="Category"'+st+';max-width:150px">'
+      + '<input class="svc-p" value="Price"'+st+';max-width:90px">'
+      + '<input class="svc-m" value="Mins"'+st+';max-width:74px">'
+      + (svcDepOn()?'<input value="Deposit"'+st+';max-width:200px">':'')
+      + '<span style="width:34px"></span></div>';
+  }
   function svcDepOn(){ return !!(S.pay&&S.pay.chargesEnabled&&me&&me.role==='admin'); }
   function svcRow(s){
     s=s||{name:'',price:'',category:'',minutes:''};
@@ -1933,9 +2047,9 @@
     }
     return '<div class="svcrow">'
      + '<input class="svc-n" type="text" placeholder="e.g. Balayage" value="'+esc(s.name||'')+'">'
-     + '<input class="svc-c" type="text" placeholder="Category (e.g. Color)" value="'+esc(s.category||'')+'" style="max-width:150px">'
-     + '<input class="svc-p" type="text" placeholder="$180" value="'+esc(s.price||'')+'" style="max-width:90px">'
-     + '<input class="svc-m" type="number" min="5" step="5" placeholder="min" value="'+esc(s.minutes||'')+'" title="Minutes" style="max-width:74px">'
+     + '<input class="svc-c" type="text" placeholder="e.g. Color" value="'+esc(s.category||'')+'" title="Category" style="max-width:150px">'
+     + '<input class="svc-p" type="text" placeholder="$180" value="'+esc(s.price||'')+'" title="Price" style="max-width:90px">'
+     + '<input class="svc-m" type="number" min="5" step="5" placeholder="30" value="'+esc(s.minutes||'')+'" title="Minutes" style="max-width:74px">'
      + dep
      + '<button class="btn ghost sm" onclick="this.parentNode.remove()" title="Remove">&times;</button></div>';
   }
@@ -2259,14 +2373,50 @@
      + (!b.posPaid?'<button class="btn" onclick="posFromBooking(\''+esc(b.id)+'\')">$ Checkout</button>':'')
      + '<button class="btn'+(b.posPaid?'':' ghost')+'" onclick="setBooking(\''+esc(b.id)+'\',\'confirmed\')">Confirm</button>'
      + '<button class="btn ghost" onclick="setBooking(\''+esc(b.id)+'\',\'done\')">Done</button>'
+     + (b.source==='supabase'&&(b.rawStatus==='pending'||b.rawStatus==='confirmed')&&Date.parse(b.startsAt)>Date.now()-3600000?'<button class="btn ghost" onclick="openReschedule(\''+esc(b.id)+'\')">Reschedule</button>':'')
      + '<button class="btn ghost" onclick="setBooking(\''+esc(b.id)+'\',\'canceled\')">Cancel</button>'
      + (b.source==='supabase'&&b.rawStatus!=='no_show'?'<button class="btn ghost" onclick="setBooking(\''+esc(b.id)+'\',\'no_show\')">No-show</button>':'')
      + (me&&me.role==='admin'?'<button class="btn ghost danger" onclick="setBooking(\''+esc(b.id)+'\',\'delete\')">Delete</button>':'')
      + '<button class="btn ghost" onclick="closeModal()">Close</button></div>';
     openModal(h);
   };
+  /* ---- move a booking (owner: any time/stylist; stylist: her own, any time) ---- */
+  window.openReschedule=function(id){
+    var b=(S.bookings||[]).filter(function(x){return String(x.id)===String(id);})[0]; if(!b) return;
+    if(!S.calx){ loadCalExtra().then(function(){ openReschedule(id); }); return openModal('<h3>Reschedule</h3><p class="msub">One second…</p>'); }
+    var st=new Date(b.startsAt), en=new Date(b.endsAt||b.startsAt), mins=Math.max(5,Math.round((en-st)/60000)||30);
+    var staff=calStaff().filter(function(x){return x.id;});
+    var isAdmin=me&&me.role==='admin';
+    var dmin=calISO(Date.now()), dmax=calISO(Date.now()+2*365*864e5);
+    var h='<h3>Reschedule '+esc(b.name||'booking')+'</h3><p class="msub">Now: '+esc(b.when||'')+(b.stylist?' with '+esc(b.stylist):'')+' · '+esc(b.service||'')+'</p>'
+      + '<div class="frow"><div class="fld"><label for="rs-date">New date</label><input id="rs-date" type="date" min="'+dmin+'" max="'+dmax+'" value="'+calISO(st.getTime())+'"></div>'
+      + '<div class="fld"><label for="rs-time">New time</label><input id="rs-time" type="time" step="300" value="'+calHM(st.getHours()*60+st.getMinutes())+'"></div>'
+      + '<div class="fld"><label for="rs-min">Minutes</label><input id="rs-min" type="number" min="5" step="5" value="'+mins+'"></div></div>'
+      + (isAdmin&&staff.length>1?'<div class="fld"><label for="rs-sty">With</label><select id="rs-sty">'+staff.map(function(x){return '<option value="'+esc(x.id)+'"'+(x.id===b.stylistId?' selected':'')+'>'+esc(x.name)+(x.invited?' (invited)':'')+'</option>';}).join('')+'</select></div>':'')
+      + (b.email?'<label class="chkrow" style="margin-top:12px"><input type="checkbox" id="rs-notify" checked> Email '+esc((b.name||'the client').split(' ')[0])+' the new time</label>':'<p class="hint">No email on file — let the client know yourself.</p>')
+      + '<div class="mact"><button class="btn" onclick="saveReschedule(this,\''+esc(b.id)+'\')">Move booking</button><button class="btn ghost" onclick="openBooking(\''+esc(b.id)+'\')">Back</button></div><p class="msg" id="rsMsg"></p>';
+    openModal(h);
+  };
+  window.saveReschedule=function(btn,id){
+    hideMsg('rsMsg');
+    if(!goodDate($('rs-date').value)) return msg('rsMsg','That date doesn\'t look right — pick it from the calendar.');
+    if(!$('rs-time').value) return msg('rsMsg','Pick the new time.');
+    btn.disabled=true; btn.textContent='Moving…';
+    api('booking-reschedule','POST',{slug:slug,id:id,date:$('rs-date').value,time:$('rs-time').value,minutes:Number($('rs-min').value)||0,
+      stylistId:$('rs-sty')?$('rs-sty').value:undefined,notify:!!($('rs-notify')&&$('rs-notify').checked)}).then(function(r){
+      btn.disabled=false; btn.textContent='Move booking';
+      if(!(r.status===200&&r.data.ok)) return msg('rsMsg',(r.data&&r.data.error)||'Could not move it.');
+      closeModal(); toast('Moved to '+r.data.when+(r.data.notified?' — client emailed':''),'ok');
+      var d=new Date(r.data.startsAt); calState().date=calDay(d.getTime()); calState().highlight=id;
+      loadBookings();
+    });
+  };
   window.setBooking=function(id,status){
     if(status==='delete' && !confirm('Permanently delete this booking?')) return;
+    if(status==='canceled'){
+      var bk=(S.bookings||[]).filter(function(x){return String(x.id)===String(id);})[0]||{};
+      if(!confirm('Cancel '+(bk.name||'this client')+'\'s booking'+(bk.when?' on '+bk.when:'')+'?'+(bk.email?'\n\nThey\'ll get a cancellation email.':''))) return;
+    }
     api('booking-status','POST',{slug:slug,id:id,status:status}).then(function(r){
       closeModal();
       if(!r.data.ok) return toast(r.data.error||'Could not update that booking','err');
@@ -2285,9 +2435,10 @@
           : r.data.emailSent?'by email' : r.data.textSent?'by text' : '— sending hiccuped, use Resend below';
         toast('Added! Invite sent '+how,'ok');
         S.team=r.data.team||S.team; S.seats=r.data.seats||S.seats;
+        S.avail=undefined; loadAvailability(); loadCalExtra();
         render();
       } else {
-        msg('addMsg', r.data.error||'Could not add her — try again.');
+        msg('addMsg', r.data.error||'Could not add them — try again.');
         if(r.data.seats){ S.seats=r.data.seats; }
       }
     });
@@ -2333,7 +2484,7 @@
     });
   };
   window.removeStylist=function(email,name){
-    if(!confirm('Remove '+name+' from the portal? Her seat frees up immediately.')) return;
+    if(!confirm('Remove '+name+' from the portal? Their seat frees up immediately.')) return;
     api('stylists','POST',{slug:slug,action:'remove',email:email}).then(function(r){
       if(!r.data.ok) return toast(r.data.error||'Could not remove','err');
       S.team=r.data.team||S.team; S.seats=r.data.seats||S.seats;
@@ -2409,7 +2560,19 @@
       if(btn) btn.disabled=false; toast(r.data.error||'Could not open billing','err');
     });
   };
+  window.redeemPromo=function(btn){
+    hideMsg('promoMsg');
+    var code=($('promo-code')||{}).value||'';
+    if(!code.trim()) return msg('promoMsg','Type your code first.');
+    btn.disabled=true;
+    api('promo-redeem','POST',{slug:slug,code:code.trim()}).then(function(r){
+      btn.disabled=false;
+      if(!(r.status===200&&r.data.ok)) return msg('promoMsg',(r.data&&r.data.error)||'That code isn’t valid.');
+      S.billing=r.data.billing; toast('Code applied — free forever','ok'); render();
+    });
+  };
   window.upgradePlan=function(){
+    if(S.billing&&S.billing.status==='comped'){ toast('Your plan is free forever. To switch plans, email hello@salonvine.com.','ok'); return; }
     api('billing-status?slug='+encodeURIComponent(slug)).then(function(bs){
       var b=bs.data&&bs.data.billing;
       var has=b&&['trialing','active','past_due'].indexOf(b.status)!==-1;
@@ -2486,7 +2649,8 @@
   }
   function loadBilling(){
     return api('billing-status?slug='+encodeURIComponent(slug)).then(function(r){
-      S.billing = (r.status===200&&r.data.ok&&r.data.configured) ? (r.data.billing||null) : null;
+      var bb=(r.status===200&&r.data.ok)?(r.data.billing||null):null;
+      S.billing = (bb&&bb.status==='comped') ? bb : ((r.status===200&&r.data.ok&&r.data.configured) ? bb : null);
       render();
     });
   }
@@ -2497,6 +2661,23 @@
     show($('auth'),true); show($('app'),false); show($('botnav'),false);
     CARDS.forEach(function(c){ show($(c), c===id); });
   }
+  /* New online bookings show up without a reload: re-check every minute
+     while the portal is on screen, and whenever it comes back into view.
+     Never while someone is typing or has a pop-up open. */
+  function startLiveRefresh(){
+    if(S.liveTimer) return;
+    var busy=function(){
+      var a=document.activeElement;
+      return $('scrim').classList.contains('open') || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+    };
+    var tick=function(){
+      if(document.visibilityState!=='visible' || busy()) return;
+      if(['today','calendar','checkout','insights','payments'].indexOf(S.route)!==-1){ loadBookings(); if(me&&me.role==='admin') loadNoshow(); }
+    };
+    S.liveTimer=setInterval(tick,60000);
+    document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible') tick(); });
+    window.addEventListener('focus',tick);
+  }
   function showApp(){
     show($('auth'),false); show($('app'),true); show($('botnav'),true);
     $('avatar').textContent=initials(me.name); $('avatar').title=me.name;
@@ -2505,6 +2686,7 @@
     if(!SCREENS[S.route] || !visible(S.route)) S.route='today';
     render();
     loadBookings(); loadCalExtra();
+    startLiveRefresh();
     if(me.role==='admin'){ loadTakeover(qs.get('takeover')==='done'); }
     if(me.role==='admin'){ loadTeam(); loadPayments(); loadBilling(); loadExtra(); loadAvailability(); loadNoshow(); }
     else if(me.independent){ loadPayments(); }

@@ -253,6 +253,10 @@ export function readCancelToken(t) {
   try { const p = JSON.parse(Buffer.from(data, 'base64url').toString('utf8')); return (p && p.s && p.a) ? { slug: p.s, apptId: p.a } : null; }
   catch (e) { return null; }
 }
+/* The booking page, opened to pick a new time for this one appointment. */
+export function rescheduleUrl(slug, apptId) {
+  return `https://salonvine.com/s/${encodeURIComponent(slug)}?reschedule=${encodeURIComponent(cancelToken(slug, apptId))}#book`;
+}
 export function cancelUrl(slug, apptId) {
   return `https://app.salonvine.com/api/client-cancel?t=${encodeURIComponent(cancelToken(slug, apptId))}`;
 }

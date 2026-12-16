@@ -72,7 +72,15 @@ export default async (req) => {
     for (const key of Object.keys(changes)) {
       const val = changes[key];
       const parts = String(key).split(':');
-      if (parts[0] === 'salon' && SALON_COLS[parts[1]]) {
+      if (parts[0] === 'salon' && parts[1] === 'accent') {
+        /* blank = use the theme's own accent (NULL passes the hex check) */
+        const hex = /^#[0-9a-f]{6}$/i.test(String(val || '')) ? String(val) : null;
+        salonPatch.accent_color = hex; salonPatch.accent = hex;
+      } else if (parts[0] === 'salon' && parts[1] === 'about') {
+        /* the live site reads about_text; older schemas used about */
+        const v = String(val == null ? '' : val).slice(0, 4000);
+        salonPatch.about_text = v; salonPatch.about = v;
+      } else if (parts[0] === 'salon' && SALON_COLS[parts[1]]) {
         salonPatch[SALON_COLS[parts[1]]] = String(val == null ? '' : val).slice(0, 4000);
       } else if (parts[0] === 'service' && isUuid(parts[1]) && SERVICE_FIELDS[parts[2]]) {
         const col = SERVICE_FIELDS[parts[2]];

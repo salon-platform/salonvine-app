@@ -19,7 +19,8 @@
 // Script relay did it too, just from a salonvine.com address now.
 
 import { getDataStore } from './_lib.js';
-import { policyLines, cancelUrl } from './_noshow.js';
+import { policyLines, cancelUrl, rescheduleUrl } from './_noshow.js';
+import { readRules } from './_rules.js';
 
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://zdlytaswwvemnlgnonnd.supabase.co';
 const SUPABASE_KEY = process.env.SUPABASE_SECRET_KEY || '';
@@ -159,7 +160,8 @@ async function queueStaffAlerts() {
       + '\n' + (needsOk ? 'Confirm or decline it from your calendar: ' : 'It is on your calendar: ') + portal + '\n\n— SalonVine';
     const to = [];
     if (a.stylist && a.stylist.email) to.push({ address: a.stylist.email, name: a.stylist.name });
-    if (a.salon.owner_email && !to.some(t => t.address.toLowerCase() === String(a.salon.owner_email).toLowerCase())) to.push({ address: a.salon.owner_email, name: a.salon.owner_name || a.salon.name });
+    const ownerWants = (await readRules(a.salon.slug).catch(() => ({ ownerAlerts: true }))).ownerAlerts !== false;
+    if (ownerWants && a.salon.owner_email && !to.some(t => t.address.toLowerCase() === String(a.salon.owner_email).toLowerCase())) to.push({ address: a.salon.owner_email, name: a.salon.owner_name || a.salon.name });
     if (!to.length) { already.add(a.id); continue; }
     const rows = to.map(t => ({
       salon_id: a.salon.id, channel: 'email', to_address: t.address, to_name: t.name || '',
@@ -202,17 +204,22 @@ async function decorateForClient(row) {
     lines = policyLines(pol, { startsAt: a.starts_at, tz: a.salon.timezone });
   }
   const link = cancelUrl(slug, a.id);
+  const move = rescheduleUrl(slug, a.id);
+  const note = (await readRules(slug)).confirmNote || '';
   const isHtml = /^\s*</.test(row.body || '');
   if (isHtml) {
     const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
     const block = '<div style="margin:24px 0 0;padding:16px;border:1px solid #e5ded4;border-radius:10px;font-size:14px;line-height:1.5">'
+      + (note ? '<p style="margin:0 0 12px;white-space:pre-line">' + esc(note) + '</p>' : '')
       + (lines.length ? '<p style="margin:0 0 8px;font-weight:600">Cancellation policy</p>' + lines.map(l => '<p style="margin:0 0 6px">' + esc(l) + '</p>').join('') : '')
-      + '<p style="margin:' + (lines.length ? '10px' : '0') + ' 0 0">Can\'t make it? <a href="' + link + '">Cancel my appointment</a></p></div>';
+      + '<p style="margin:' + (lines.length ? '10px' : '0') + ' 0 0">Need a different time? <a href="' + move + '">Change my appointment</a> &nbsp;·&nbsp; Can\'t make it? <a href="' + link + '">Cancel</a></p></div>';
     const body = /<\/body>/i.test(row.body) ? row.body.replace(/<\/body>/i, block + '</body>') : row.body + block;
     return Object.assign({}, row, { body });
   }
   const text = '\n\n'
+    + (note ? note + '\n\n' : '')
     + (lines.length ? 'CANCELLATION POLICY\n' + lines.map(l => '- ' + l).join('\n') + '\n\n' : '')
+    + 'Need a different time? Change it here: ' + move + '\n'
     + "Can't make it? Cancel here: " + link + '\n';
   return Object.assign({}, row, { body: String(row.body || '') + text });
 }

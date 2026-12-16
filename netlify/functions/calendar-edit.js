@@ -13,21 +13,33 @@
    confirmed, with the normal day-before reminder; a confirmation goes out
    only when the person adding it ticks "let the client know". */
 
-import { cors, json, parseBody, normEmail, requireSalonSession } from './_lib.js';
+import { cors, json, parseBody, normEmail, requireSalonSession, getDataStore, listJSON, usersPrefix } from './_lib.js';
 import { sbReady, sbSalon, sbSelect, sbWrite, sbRpc } from './_supabase.js';
 
 const s = (v, max) => String(v == null ? '' : v).trim().slice(0, max || 200);
 
-async function loadLists(salon) {
+/* emails of team members who were invited but haven't set a password yet */
+async function pendingInvites(slug) {
+  try {
+    const users = await listJSON(getDataStore(), usersPrefix(slug));
+    return new Set(users.filter(u => u && !u.active && u.inviteCode).map(u => normEmail(u.email)));
+  } catch (e) { return new Set(); }
+}
+
+async function loadLists(salon, slug) {
   const since = new Date(Date.now() - 60 * 24 * 3600 * 1000).toISOString();
-  const [stylists, services, timeOff, closures] = await Promise.all([
-    sbSelect('stylist', `salon_id=eq.${salon.id}&select=id,name,is_active,is_public&order=sort_order,name`),
+  const [stylists, services, timeOff, closures, salonHours, invited] = await Promise.all([
+    sbSelect('stylist', `salon_id=eq.${salon.id}&select=id,name,email,is_active,is_public&order=sort_order,name`),
     sbSelect('service', `salon_id=eq.${salon.id}&is_active=eq.true&select=id,name,category,duration_minutes,price_cents&order=category,sort_order,name&limit=1000`),
     sbSelect('time_off', `select=id,stylist_id,starts_at,ends_at,reason,stylist!inner(name,salon_id)&stylist.salon_id=eq.${salon.id}&ends_at=gte.${encodeURIComponent(since)}&order=starts_at&limit=1000`),
-    sbSelect('salon_closure', `salon_id=eq.${salon.id}&select=id,starts_at,ends_at,reason&ends_at=gte.${encodeURIComponent(since)}&order=starts_at&limit=1000`)
+    sbSelect('salon_closure', `salon_id=eq.${salon.id}&select=id,starts_at,ends_at,reason&ends_at=gte.${encodeURIComponent(since)}&order=starts_at&limit=1000`),
+    sbSelect('salon_hours', `salon_id=eq.${salon.id}&select=weekday,opens_at,closes_at,is_closed&order=weekday`).catch(() => []),
+    pendingInvites(slug)
   ]);
   return {
-    stylists: stylists.map(x => ({ id: x.id, name: x.name, active: x.is_active !== false, isPublic: x.is_public !== false })),
+    stylists: stylists.map(x => ({ id: x.id, name: x.name, active: x.is_active !== false, isPublic: x.is_public !== false,
+      invited: !!(x.email && invited.has(normEmail(x.email))) })),
+    salonHours: salonHours.map(h => ({ weekday: Number(h.weekday), closed: !!h.is_closed, opens: String(h.opens_at || '').slice(0, 5), closes: String(h.closes_at || '').slice(0, 5) })),
     services: services.map(x => ({ id: x.id, name: x.name, category: x.category || '', minutes: x.duration_minutes || 30, priceCents: x.price_cents || 0 })),
     timeOff: timeOff.map(x => ({ id: x.id, kind: 'stylist', stylistId: x.stylist_id, stylist: (x.stylist && x.stylist.name) || '', startsAt: x.starts_at, endsAt: x.ends_at, reason: x.reason || '' })),
     closures: closures.map(x => ({ id: x.id, kind: 'salon', stylistId: null, stylist: '', startsAt: x.starts_at, endsAt: x.ends_at, reason: x.reason || '' }))
@@ -51,7 +63,7 @@ export default async (req) => {
     const salon = await sbSalon(slug);
     if (!salon) return json(404, { error: 'Salon not found.' }, c.headers);
 
-    if (req.method === 'GET') return json(200, { ok: true, ...(await loadLists(salon)) }, c.headers);
+    if (req.method === 'GET') return json(200, { ok: true, ...(await loadLists(salon, slug)) }, c.headers);
     if (req.method !== 'POST') return json(405, { error: 'Method not allowed' }, c.headers);
 
     const action = s(body.action, 30);
@@ -62,8 +74,11 @@ export default async (req) => {
       const date = s(body.date, 10), start = s(body.start, 5);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^\d{1,2}:\d{2}$/.test(start)) return json(400, { error: 'Pick a date and a start time.' }, c.headers);
       if (!stylistId) return json(400, { error: 'Pick who the appointment is with.' }, c.headers);
-      const stylist = (await sbSelect('stylist', `id=eq.${stylistId}&salon_id=eq.${salon.id}&select=id,name`))[0];
+      const stylist = (await sbSelect('stylist', `id=eq.${stylistId}&salon_id=eq.${salon.id}&select=id,name,email`))[0];
       if (!stylist) return json(400, { error: 'That team member is not in this salon.' }, c.headers);
+      if (stylist.email && (await pendingInvites(slug)).has(normEmail(stylist.email)) && !body.allowInvited) {
+        return json(409, { error: `${stylist.name} hasn't accepted the invite yet. Book with someone else, or tick "book anyway".`, invited: true }, c.headers);
+      }
 
       const ids = Array.isArray(body.serviceIds) ? body.serviceIds.map(x => s(x, 60)).filter(Boolean).slice(0, 8) : [];
       let services = [];

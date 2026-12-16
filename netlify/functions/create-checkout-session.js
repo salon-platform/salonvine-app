@@ -57,6 +57,9 @@ export default async (req, context) => {
 
     /* Pre-fill the owner's email when a previous billing record knows it. */
     const billing = await readBilling(slug);
+    if (billing && (billing.status === 'comped' || billing.comped === true)) {
+      return json(409, { error: 'This salon is free forever — no card needed.' }, c.headers);
+    }
     if (billing && billing.ownerEmail) params.customer_email = billing.ownerEmail;
 
     const session = await stripeFetch('checkout/sessions', params);

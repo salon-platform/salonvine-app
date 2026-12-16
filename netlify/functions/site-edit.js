@@ -81,8 +81,27 @@ function priceCents(p) {
   const n = parseFloat(String(p == null ? '' : p).replace(/[^0-9.]/g, ''));
   return isFinite(n) ? Math.round(n * 100) : null;
 }
+/* Services is the source of truth for length and price. A stylist's own
+   copy (stylist_service) follows the salon default unless she has set her
+   own: rows still holding the OLD default move to the new one, rows she
+   customised are left alone. */
+async function carryToStylists(old, row) {
+  const svcFilter = `service_id=eq.${old.id}`;
+  try {
+    const newMin = Number(row.duration_minutes || 0);
+    const oldMin = Number(old.duration_minutes || 30);
+    if (newMin && newMin !== oldMin) {
+      await sbWrite('stylist_service', 'update', `${svcFilter}&or=(duration_minutes.eq.${oldMin},duration_minutes.is.null)`, { duration_minutes: newMin });
+    }
+    if (row.price_cents !== undefined && (row.price_cents ?? null) !== (old.price_cents ?? null)) {
+      const was = old.price_cents == null ? 'price_cents=is.null' : `or=(price_cents.eq.${Number(old.price_cents)},price_cents.is.null)`;
+      await sbWrite('stylist_service', 'update', `${svcFilter}&${was}`, { price_cents: row.price_cents ?? null });
+    }
+  } catch (e) { console.error('site-edit: stylist sync failed for service ' + old.id + ': ' + e.message); }
+}
+
 async function syncServices(salonId, list) {
-  const existing = await sbSelect('service', `salon_id=eq.${salonId}&select=id,name`);
+  const existing = await sbSelect('service', `salon_id=eq.${salonId}&select=id,name,duration_minutes,price_cents`);
   const byName = new Map(existing.map(s => [String(s.name).toLowerCase(), s]));
   const keep = new Set();
   for (const s of list) {
@@ -93,6 +112,7 @@ async function syncServices(salonId, list) {
     if (hit) {
       keep.add(hit.id);
       await sbWrite('service', 'update', `id=eq.${hit.id}&salon_id=eq.${salonId}`, row);
+      await carryToStylists(hit, row);
     } else {
       const ins = await sbWrite('service', 'insert', '', Object.assign({ salon_id: salonId }, row));
       if (ins[0]) keep.add(ins[0].id);

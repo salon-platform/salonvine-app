@@ -16,6 +16,7 @@ import {
   cors, json, parseBody, normSlug, normEmail,
   getDataStore, userKey, newCode, welcomeLink, relayMail
 } from './_lib.js';
+import { lookupCompPromo, markComped } from './_promo.js';
 import { sbReady, sbSalon, sbSelect, sbWrite, sbRpc } from './_supabase.js';
 import { parseHoursText, toSalonHoursRows } from './_hours.js';
 
@@ -260,6 +261,16 @@ export default async (req, context) => {
     }
     if (!reg || !reg.ok) reg = { ok: true, slug, url: siteUrl, comped: false, promo: '' };
     if (!reg.url) reg.url = siteUrl;
+
+    /* Free-forever promo: record it where the portal looks (billing blob),
+       so the owner is never asked for a card. Supabase decides validity. */
+    try {
+      const promo = body.promo ? await lookupCompPromo(body.promo) : null;
+      if (promo || reg.comped) {
+        await markComped(slug, promo || { code: String(reg.promo || body.promo || '').toUpperCase(), label: 'Free forever' }, 'signup');
+        reg.comped = true; reg.promo = (promo && promo.code) || reg.promo || '';
+      }
+    } catch (e) { console.error('signup-proxy: comp record failed', slug, e && e.message); }
 
     /* 2) owner portal account (inactive until she sets a password) */
     const store = getDataStore();

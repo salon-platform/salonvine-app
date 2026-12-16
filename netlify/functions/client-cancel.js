@@ -15,7 +15,7 @@ import { getSalonRegistry, relayMail } from './_lib.js';
 import { sbReady, sbSalon, sbSelect, sbWrite } from './_supabase.js';
 import {
   readCancelToken, readDeposit, writeDeposit, refundDeposit, freeWindowOpen,
-  policySettings, deadlineText, money
+  policySettings, deadlineText, money, rescheduleUrl
 } from './_noshow.js';
 import { readPayments } from './_stripe.js';
 
@@ -37,6 +37,7 @@ h1{font-size:1.35rem;margin:0 0 6px}p{margin:10px 0}.s{color:var(--soft);font-si
 button{width:100%;padding:14px;border:0;border-radius:10px;background:var(--ink);color:var(--bg);font:600 1rem inherit;cursor:pointer;margin-top:8px}
 button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 a{color:var(--accent)}
+a.alt{display:block;text-align:center;padding:13px;border:1px solid var(--line);border-radius:10px;text-decoration:none;font-weight:600;margin-top:8px}
 </style></head><body><div class="w"><div class="c">${inner}</div>
 <p class="s" style="text-align:center;margin-top:14px">Booked through Salon Vine</p></div></body></html>`;
   return new Response(html, { status: status || 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -105,8 +106,8 @@ export default async (req) => {
 
   if (req.method === 'GET') {
     return page('Cancel appointment', head + what
-      + `<form method="post"><input type="hidden" name="t" value="${esc(t)}"><button type="submit">Cancel my appointment</button></form>`
-      + '<p class="s">Want to change the time instead? Cancel here and book a new time on the salon\'s page.</p>');
+      + `<a class="alt" href="${esc(rescheduleUrl(d.slug, d.appt.id))}">Change to a different time instead</a>`
+      + `<form method="post" onsubmit="return confirm('Cancel this appointment?')"><input type="hidden" name="t" value="${esc(t)}"><button type="submit">Cancel my appointment</button></form>`);
   }
 
   /* ---- POST: do it ---- */
@@ -131,7 +132,8 @@ export default async (req) => {
   try {
     const client = (d.appt.client && d.appt.client.name) || 'A client';
     const to = [];
-    if (d.registry && d.registry.email) to.push(d.registry.email);
+    const ownerEmail = d.salon.owner_email || (d.registry && (d.registry.ownerEmail || d.registry.email));
+    if (ownerEmail) to.push(ownerEmail);
     const se = d.appt.stylist && d.appt.stylist.email;
     if (se && to.indexOf(se) === -1) to.push(se);
     const line = d.free

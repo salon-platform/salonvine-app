@@ -23,7 +23,9 @@ export default async (req, context) => {
       billing: billing ? {
         status: billing.status || null,
         graceStartedAt: billing.graceStartedAt || null,
-        trialStartedAt: billing.trialStartedAt || null
+        trialStartedAt: billing.trialStartedAt || null,
+        promo: billing.promo || null,
+        promoLabel: billing.promoLabel || null
       } : null
     }, c.headers);
   } catch (e) {
