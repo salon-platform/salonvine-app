@@ -32,7 +32,8 @@ function publicView(payments, plan, own) {
     noShowFeeCents: Number(p.noShowFeeCents) || 0,
     cancelWindowHours: policySettings(p).windowHours,
     cardOnFile: policySettings(p).cardOnFile,
-    serviceDeposits: policySettings(p).serviceDeposits
+    serviceDeposits: policySettings(p).serviceDeposits,
+    passCardFee: p.passCardFee === true
   };
 }
 
@@ -130,6 +131,7 @@ export default async (req) => {
       }
       serviceDeposits = policySettings({ serviceDeposits }).serviceDeposits;   /* clamps */
     }
+    const passCardFee = has('passCardFee') ? body.passCardFee === true : payments.passCardFee === true;
     if (noShowFeeEnabled && noShowFeeCents < 50) {
       return json(400, { error: 'Set a no-show fee of at least $0.50, or switch the fee off.' }, c.headers);
     }
@@ -150,7 +152,7 @@ export default async (req) => {
       ...payments,
       depositEnabled, depositType, depositAmount,
       noShowFeeEnabled, noShowFeeCents,
-      cancelWindowHours, cardOnFile, serviceDeposits
+      cancelWindowHours, cardOnFile, serviceDeposits, passCardFee
     };
     await writeP(payments);
     return json(200, { ok: true, payments: publicView(payments, plan, own) }, c.headers);

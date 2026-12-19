@@ -30,9 +30,10 @@ export default async (req) => {
   if (guard.errorResponse) return guard.errorResponse;
   const { session, slug } = guard;
 
-  const sessionId = String(body.sessionId || '').trim().slice(0, 200);
-  if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId)) return json(400, { error: 'Missing checkout session.' }, c.headers);
-  if (!stripeConfigured()) return json(503, { error: 'Payments are not switched on.' }, c.headers);
+  const sessionId = String(body.sessionId || body.paymentIntentId || '').trim().slice(0, 200);
+  const isReader = /^pi_[A-Za-z0-9_]+$/.test(sessionId);
+  if (!isReader && !/^cs_[A-Za-z0-9_]+$/.test(sessionId)) return json(400, { error: 'Missing checkout session.' }, c.headers);
+  if (!stripeConfigured(slug)) return json(503, { error: 'Payments are not switched on.' }, c.headers);
 
   try {
     /* The sale lives on whichever account rang it up — the salon's for a
@@ -48,20 +49,35 @@ export default async (req) => {
       return json(404, { error: 'No Stripe account is connected for this checkout.' }, c.headers);
     }
 
-    /* Direct charges live on the CONNECTED account. */
-    const checkout = await stripeFetch(`checkout/sessions/${encodeURIComponent(sessionId)}`,
-      undefined, { account: payee.accountId, slug });
+    /* Direct charges live on the CONNECTED account. A card-reader sale is a
+       PaymentIntent; a pay-link sale is a Checkout Session. */
+    let checkout, paid, amountTotal, readerFail = '';
+    if (isReader) {
+      const pi = await stripeFetch(`payment_intents/${encodeURIComponent(sessionId)}`, undefined, { account: payee.accountId, slug });
+      checkout = pi; paid = pi.status === 'succeeded'; amountTotal = pi.amount_received || pi.amount;
+      const rid = String(body.readerId || '');
+      if (!paid && /^tmr_[A-Za-z0-9]+$/.test(rid)) {
+        const rd = await stripeFetch(`terminal/readers/${rid}`, undefined, { account: payee.accountId, slug }).catch(() => null);
+        const act = rd && rd.action;
+        if (act && act.status === 'failed') readerFail = act.failure_message || 'The card was declined.';
+        else if (pi.last_payment_error) readerFail = pi.last_payment_error.message || '';
+      }
+    } else {
+      checkout = await stripeFetch(`checkout/sessions/${encodeURIComponent(sessionId)}`,
+        undefined, { account: payee.accountId, slug });
+      paid = checkout.payment_status === 'paid'; amountTotal = checkout.amount_total;
+    }
 
     const meta = checkout.metadata || {};
     if (meta.slug !== slug || meta.kind !== 'pos') {
       return json(403, { error: 'That payment does not belong to this salon.' }, c.headers);
     }
 
-    const paid = checkout.payment_status === 'paid';
     const out = {
       ok: true,
       paid,
-      amountCents: Number(checkout.amount_total) || 0,
+      failed: readerFail ? readerFail : undefined,
+      amountCents: Number(amountTotal) || 0,
       baseCents: Number(meta.baseCents) || 0,
       tipCents: Number(meta.tipCents) || 0,
       feeCents: Number(meta.feeCents) || 0

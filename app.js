@@ -343,7 +343,11 @@
       sessionId:'', url:'', baseCents:0, feeCents:0, totalCents:0, waiting:false
     }, pre||{});
   }
-  function feeCentsFor(c){ return Math.ceil((c+30)/(1-0.029))-c; }
+  /* matches pos-checkout.js clientFeeCents: 0 unless the owner passes the fee on, capped at 3% */
+  function feeCentsFor(c){
+    if(!(S.posReady&&S.posReady.passCardFee)) return 0;
+    return Math.max(0, Math.min(Math.ceil((c+30)/(1-0.029))-c, Math.floor(c*0.03)));
+  }
   /* The basket is priced again on the server before anything reaches Stripe;
      these are only so the screen can show a running total. */
   function posProductCents(p){
@@ -361,6 +365,10 @@
       });
     }
     var p=S.pos;
+    /* don't show the card form until we know Stripe is ready (no flash of a form that won't work) */
+    if(S.posReady===null && !p.cashOnly){
+      return '<div class="card"><h2>Checkout</h2>'+empty('$','Checking your payment setup…')+'</div>';
+    }
 
     if(S.posReady && !S.posReady.ready){
       var isAdmin=me&&me.role==='admin';
@@ -430,7 +438,9 @@
        + '<p class="msg" id="posMsg"></p>'
        + (p.cashOnly
            ? '<p class="hint">Paid in cash or another way — no card fee. You\'ll confirm on the next screen.</p>'
-           : '<p class="hint">The card-processing fee (2.9% + 30&cent;) is added automatically at the end, so you keep the full amount.</p>')
+           : (S.posReady&&S.posReady.passCardFee
+              ? '<p class="hint">A card processing fee (up to 3%) is added to the client\'s total at the end, as set on the Payments screen.</p>'
+              : '<p class="hint">Card payments go to your Stripe account; Stripe\'s standard processing fee comes out of the payout.</p>'))
        + '</div>';
     }
 
@@ -479,7 +489,7 @@
          }).join('')
        + (!p.amountCents&&!(p.items||[]).length?'<div class="totline"><span>'+esc(p.service||'Service')+'</span><span>'+centsFmt(payBase)+'</span></div>':'')
        + (p.tipCents?'<div class="totline"><span>Tip'+(p.tipLabel?' ('+esc(p.tipLabel)+')':'')+'</span><span>'+centsFmt(p.tipCents)+'</span></div>':'')
-       + '<div class="totline"><span>Card processing fee</span><span>'+centsFmt(p.feeCents||feeCentsFor(payBase+p.tipCents))+'</span></div>'
+       + ((p.feeCents||feeCentsFor(payBase+p.tipCents))?'<div class="totline"><span>Card processing fee</span><span>'+centsFmt(p.feeCents||feeCentsFor(payBase+p.tipCents))+'</span></div>':'')
        + '<div class="totline grand"><span>Total</span><span>'+centsFmt(p.totalCents||(payBase+p.tipCents+feeCentsFor(payBase+p.tipCents)))+'</span></div>';
       var h='<div class="card"><h2>Take the payment</h2>'
        + '<p class="sub">'+(p.client?esc(p.client)+' · ':'')+'either phone works — the money lands in your Stripe account.</p>'
@@ -487,8 +497,14 @@
       if(!p.sessionId){
         h+='<p class="msg" id="posMsg"></p><div class="empty"><div class="big">…</div>Getting the card reader ready…</div>';
       } else {
-        h+='<div class="vacts">'
-         + '<button class="btn wide" onclick="posOpen()">Type the card on this phone</button>'
+        var rdrs=(S.readers||[]);
+        if(S.readers===undefined) loadReaders();
+        h+=(rdrs.length?'<div class="vacts">'+rdrs.map(function(rd){
+              return '<button class="btn wide" onclick="posReaderCharge(\''+esc(rd.id)+'\')"'+(rd.status==='offline'?' title="This reader looks offline — check it\'s on and connected to Wi-Fi"':'')+'>Charge on card reader'+(rdrs.length>1?' — '+esc(rd.label):'')+(rd.status==='offline'?' (offline)':'')+'</button>';
+            }).join('')+'</div>':'')
+         + (p.readerPi?'<div class="waitline"><span class="spin"></span> Waiting for the card on the reader&hellip; <a href="#" onclick="posReaderCancel();return false">Cancel on reader</a></div>':'')
+         + '<div class="vacts">'
+         + '<button class="btn '+(rdrs.length?'ghost ':'')+'wide" onclick="posOpen()">Type the card on this phone</button>'
          + '<button class="btn ghost wide" onclick="posShowQR()">Customer pays on their phone</button>'
          + '<button class="btn ghost wide" onclick="posToCash()">Paid in cash / another way</button></div>'
          + '<div id="posqrwrap" class="hidden"><div class="qrbox" id="posqr"></div>'
@@ -505,7 +521,7 @@
      + '<h2 style="text-align:center">Paid — '+centsFmt(p.totalCents)+'</h2>'
      + '<p class="sub" style="text-align:center">'+esc(p.service||'Service')+' '+centsFmt(p.baseCents)
      + (p.tipCents?' + '+centsFmt(p.tipCents)+' tip':'')
-     + (p.paidMethod?' · '+(p.paidMethod==='cash'?'cash':'paid another way'):' + '+centsFmt(p.feeCents)+' card fee')+'</p>'
+     + (p.paidMethod?' · '+(p.paidMethod==='cash'?'cash':'paid another way'):(p.feeCents?' + '+centsFmt(p.feeCents)+' card fee':''))+'</p>'
      + '<div class="vacts"><button class="btn wide" onclick="posReset()">New sale</button>'
      + (p.bookingId?'<button class="btn ghost wide" onclick="posReset();go(\'calendar\')">Back to calendar</button>':'')
      + '</div></div>';
@@ -649,7 +665,67 @@
       setTimeout(function(){ posPoll(p); },3000);
     });
   }
-  window.posReset=function(){ S.pos=newSale(); if(S.route==='checkout') render(); };
+  window.posReset=function(){ if(S.pos&&S.pos.readerPi) posReaderCancel(true); S.pos=newSale(); if(S.route==='checkout') render(); };
+
+  /* ---- countertop card reader (Stripe Terminal smart reader) ---- */
+  function loadReaders(){
+    if(S.readersLoading) return; S.readersLoading=true;
+    api('pos-reader?slug='+encodeURIComponent(slug)).then(function(r){
+      S.readersLoading=false;
+      S.readers=(r.status===200&&r.data.ok)?(r.data.readers||[]):[];
+      if(S.route==='checkout'||S.route==='payments') render();
+    });
+  }
+  window.loadReaders=loadReaders;
+  window.readerAdd=function(btn){
+    hideMsg('rdMsg'); btn.disabled=true;
+    api('pos-reader','POST',{slug:slug,action:'add',code:$('rd-code').value,label:$('rd-label').value,
+      line1:$('rd-line1').value,city:$('rd-city').value,state:$('rd-state').value,postal:$('rd-zip').value,locationName:S.salon&&S.salon.name}).then(function(r){
+      btn.disabled=false;
+      if(!(r.status===200&&r.data.ok)) return msg('rdMsg',(r.data&&r.data.error)||'Could not add the reader.');
+      toast('Reader added','ok'); S.readers=undefined; loadReaders();
+    });
+  };
+  window.readerRemove=function(id){
+    if(!confirm('Remove this card reader from the salon?')) return;
+    api('pos-reader','POST',{slug:slug,action:'remove',readerId:id}).then(function(r){
+      if(!(r.status===200&&r.data.ok)) return toast((r.data&&r.data.error)||'Could not remove it','err');
+      toast('Reader removed','ok'); S.readers=undefined; loadReaders();
+    });
+  };
+  window.posReaderCharge=function(readerId){
+    var p=S.pos; hideMsg('posMsg');
+    api('pos-checkout','POST',{slug:slug,amountCents:p.amountCents,tipCents:p.tipCents,readerId:readerId,
+      bookingId:p.bookingId,service:p.service,client:p.client,saleId:p.saleId+'r',
+      items:(p.items||[]).map(function(i){ return {id:i.id,qty:i.qty}; }),
+      customerPhone:p.custPhone||'',customerEmail:p.custEmail||''}).then(function(r){
+      if(S.pos!==p) return;
+      if(!(r.status===200&&r.data.ok)) return msg('posMsg',(r.data&&r.data.error)||'The reader didn\'t start.');
+      p.readerPi=r.data.paymentIntentId; p.readerId=readerId; p.totalCents=r.data.totalCents; p.feeCents=r.data.feeCents;
+      render(); toast('Hand the client the reader — tap, insert or swipe','ok'); posReaderPoll(p);
+    });
+  };
+  function posReaderPoll(p){
+    if(S.pos!==p||p.step!=='pay'||!p.readerPi) return;
+    api('pos-confirm','POST',{slug:slug,paymentIntentId:p.readerPi,readerId:p.readerId}).then(function(r){
+      if(S.pos!==p||p.step!=='pay'||!p.readerPi) return;
+      if(r.status===200&&r.data.ok&&r.data.paid){
+        p.totalCents=r.data.amountCents||p.totalCents; p.step='paid'; p.readerPi=null;
+        if((p.items||[]).length){ S.posProducts=undefined; S.products=undefined; }
+        toast('Payment received — '+centsFmt(p.totalCents),'ok');
+        if(p.bookingId) loadBookings(); render(); return;
+      }
+      if(r.status===200&&r.data&&r.data.failed){
+        p.readerPi=null; render(); setTimeout(function(){ msg('posMsg','Reader: '+r.data.failed+' Try again or use another way to pay.'); },0); return;
+      }
+      setTimeout(function(){ posReaderPoll(p); },2000);
+    });
+  }
+  window.posReaderCancel=function(quiet){
+    var p=S.pos; if(!p||!p.readerId) return;
+    api('pos-reader','POST',{slug:slug,action:'cancel',readerId:p.readerId});
+    p.readerPi=null; if(!quiet){ render(); toast('Cancelled on the reader','ok'); }
+  };
 
   /* ---- retail on a checkout ----
      The list is the salon's own Inventory. Prices shown here are for the
@@ -922,15 +998,21 @@
   VIEWS.payments=function(){
     var p=S.pay;
     var h='<div class="card"><h2>Deposits &amp; no-shows</h2>'
-     + '<p class="sub">Ask for a deposit when someone books, so a no-show costs them instead of you. The money goes straight into your own Stripe account — Salon Vine never touches it and never takes a percentage.</p>';
+     + '<p class="sub">Ask for a deposit when someone books, so a no-show costs them instead of you. The money goes straight into your own Stripe account. Stripe charges its standard processing fee on card payments; Salon Vine never touches the money and adds no fee of its own.</p>';
     if(!p){ return h+empty('$','Loading…')+'</div>'; }
 
     if(!p.planAllows){
       h+='<p class="hint">Deposits come with <b>Studio Pro</b>. Your booking page keeps working exactly as it does now — this just adds the part that protects your time.</p>'
        + '<button class="btn" onclick="upgradePlan()">See Studio Pro</button>';
     } else if(!p.connected){
-      h+='<p class="hint">Stripe handles the signup and the payouts. It takes a few minutes and you’ll need your bank details and a photo ID — that goes to Stripe, not to us.</p>'
-       + '<button class="btn" id="payConnectBtn" onclick="doConnect(this)">Set up deposits with Stripe</button><p class="msg" id="payMsg"></p>';
+      h+='<p class="hint"><b>Connecting Stripe switches on:</b></p>'
+       + '<ul style="margin:4px 0 12px 18px;padding:0;line-height:1.7;font-size:14px">'
+       + '<li>Deposits when clients book — a set amount or a %, per service if you like</li>'
+       + '<li>A saved card to hold bookings, and a one-tap no-show / late-cancel fee</li>'
+       + '<li>Card checkout at the desk — typed in, paid on the client\'s phone, or on a countertop card reader</li>'
+       + '<li>Optional: the client pays the card fee at checkout</li></ul>'
+       + '<p class="hint">Stripe handles the signup and the payouts. It takes a few minutes and you’ll need your bank details and a photo ID — that goes to Stripe, not to us. Card payments carry Stripe\'s standard processing fee.</p>'
+       + '<button class="btn" id="payConnectBtn" onclick="doConnect(this)">Connect Stripe</button><p class="msg" id="payMsg"></p>';
     } else if(!p.chargesEnabled){
       h+='<p class="hint">Stripe still needs a few details before you can take payments. Pick up where you left off — it saves your progress.</p>'
        + '<button class="btn" id="payConnectBtn" onclick="doConnect(this)">Finish Stripe setup</button><p class="msg" id="payMsg"></p>';
@@ -956,10 +1038,36 @@
        + '<option value="required"'+(p.cardOnFile==='required'?' selected':'')+'>Require a saved card to book</option>'
        + '<option value="off"'+(p.cardOnFile==='off'?' selected':'')+'>Don\'t ask for a card</option></select></div>'
        + '<p class="hint">You\'re never charged automatically. If someone no-shows or cancels late, open the appointment and tap <b>Charge no-show fee</b> — you confirm the amount first. A deposit they already paid counts toward the fee. Cancel before the deadline and their deposit goes back to them by itself.</p>'
+       + '<h3 style="margin:18px 0 6px;font-size:1rem">Card fee at checkout</h3>'
+       + '<div class="fld"><label class="chkrow"><input type="checkbox" id="pay-passfee" '+(p.passCardFee?'checked':'')+'> Client pays the card fee at checkout (adds a “Card processing fee” line, never more than 3%)</label></div>'
+       + '<p class="hint">Off = you cover Stripe\'s fee, the way most salons do. On = it\'s added to the client\'s total so you keep the full amount. Before turning it on: card-network rules don\'t allow a fee on debit cards, a few states limit card surcharges, and you should tell clients up front (a sign at the desk). Cash sales never get a fee.</p>'
        + '<button class="btn" onclick="savePayments(this)">Save</button><p class="msg" id="payMsg"></p>'
        + '<p class="hint">Payouts land in your bank automatically. Every sale and deposit shows in the Sales list below.</p>';
     }
     h+='</div>';
+
+    /* ----- Card reader (countertop, internet-connected) ----- */
+    if(me && me.role==='admin' && p && p.chargesEnabled){
+      if(S.readers===undefined) loadReaders();
+      var rl=S.readers||[];
+      h+='<div class="card"><h2>Card reader</h2>'
+       + '<p class="sub">Take tap, chip and swipe payments at the desk with a Stripe smart reader (BBPOS WisePOS&nbsp;E or Stripe Reader S700 — buy it from Stripe, it connects over Wi-Fi). Once it\'s added, Checkout shows <b>Charge on card reader</b>.</p>'
+       + (S.readers===undefined?empty('$','Loading…'):(rl.length?'<div class="lst">'+rl.map(function(rd){
+            return '<div class="li static"><div class="bd"><div class="t1">'+esc(rd.label)+' <span class="chip '+(rd.status==='online'?'live':'warnc')+'">'+esc(rd.status||'unknown')+'</span></div><div class="t2">'+esc(rd.device||'')+'</div></div>'
+              + '<div class="vacts"><button class="btn ghost sm" onclick="readerRemove(\''+esc(rd.id)+'\')">Remove</button></div></div>';
+          }).join('')+'</div>':'<p class="hint">No reader yet.</p>'))
+       + '<details style="margin-top:10px"'+(rl.length?'':' open')+'><summary style="cursor:pointer;font-weight:600">Add a reader</summary>'
+       + '<p class="hint">On the reader: Settings → Generate pairing code. Type that code here.</p>'
+       + '<div class="frow"><div class="fld"><label for="rd-code">Pairing code</label><input id="rd-code" placeholder="e.g. sepia-cerulean-aardvark" autocomplete="off"></div>'
+       + '<div class="fld"><label for="rd-label">Name</label><input id="rd-label" placeholder="Front desk"></div></div>'
+       + '<p class="hint" style="margin-top:8px">Stripe asks once for where the reader is used:</p>'
+       + '<div class="fld"><label for="rd-line1">Street address</label><input id="rd-line1" autocomplete="address-line1"></div>'
+       + '<div class="frow"><div class="fld"><label for="rd-city">City</label><input id="rd-city" autocomplete="address-level2"></div>'
+       + '<div class="fld" style="flex:0 0 80px"><label for="rd-state">State</label><input id="rd-state" maxlength="2" placeholder="MI" style="text-transform:uppercase"></div>'
+       + '<div class="fld" style="flex:0 0 110px"><label for="rd-zip">ZIP</label><input id="rd-zip" inputmode="numeric" maxlength="10"></div></div>'
+       + '<div class="vacts"><button class="btn" onclick="readerAdd(this)">Add reader</button></div><p class="msg" id="rdMsg"></p></details>'
+       + '<p class="hint">Card payments on the reader carry Stripe\'s in-person processing rate. Tap to Pay on a phone needs an app-store app, which we don\'t have yet.</p></div>';
+    }
 
     /* ----- No-show protection: every deposit, saved card and fee ----- */
     if(me && me.role==='admin' && p && p.chargesEnabled){
@@ -2521,7 +2629,8 @@
     api('payments','POST',{slug:slug,depositEnabled:$('pay-enabled').checked,
       depositType:type,depositAmount:amount,
       noShowFeeEnabled:!!($('pay-fee-on')&&$('pay-fee-on').checked), noShowFeeCents:Math.round(fee*100),
-      cancelWindowHours:parseInt(($('pay-window')||{}).value,10), cardOnFile:($('pay-card')||{}).value||'optional'}).then(function(r){
+      cancelWindowHours:parseInt(($('pay-window')||{}).value,10), cardOnFile:($('pay-card')||{}).value||'optional',
+      passCardFee:!!($('pay-passfee')&&$('pay-passfee').checked)}).then(function(r){
       btn.disabled=false;
       if(r.status===200&&r.data.ok){ S.pay=r.data.payments; toast('Saved','ok'); render(); }
       else msg('payMsg', r.data.error||'Could not save that.', false);

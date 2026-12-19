@@ -55,13 +55,13 @@ export async function stripeFetch(path, params, options) {
   const key = keyFor(o.slug);
   if (!key) throw new Error(isTestSlug(o.slug) ? 'STRIPE_TEST_SECRET_KEY is not configured' : 'STRIPE_SECRET_KEY is not configured');
   const opts = {
-    method: params === undefined ? 'GET' : 'POST',
+    method: o.method || (params === undefined ? 'GET' : 'POST'),
     headers: { 'Authorization': `Bearer ${key}` }
   };
   /* Stripe-Account makes this a DIRECT charge on the connected salon's
      account: the salon is merchant of record, owns the dispute, and pays
      Stripe's processing fee directly. We never touch the funds and take no
-     application fee — that is what keeps "0% of your bookings" literally true. */
+     application fee: SalonVine adds nothing on top of Stripe's own fee. */
   if (o.account) opts.headers['Stripe-Account'] = o.account;
   if (o.idempotencyKey) opts.headers['Idempotency-Key'] = o.idempotencyKey;
   if (params !== undefined) {

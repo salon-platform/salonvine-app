@@ -24,9 +24,10 @@
    can't use is not a register); only the owner can change payment SETTINGS,
    which stay behind payments.js.
 
-   The card-processing fee (2.9% + 30c — what Stripe charges the salon) is
-   always added as its own line item, so the salon nets the full service
-   amount + tip. It is computed HERE, never trusted from the browser.
+   Card processing fee: OFF unless the owner turns on "Client pays the card
+   fee" (Payments). When on, Stripe's fee is added as its own line item,
+   capped at 3% of the sale (the card networks' surcharge limit). Computed
+   HERE, never trusted from the browser.
 
    Direct charge on a connected account (Stripe-Account header), no
    application fee — Salon Vine takes nothing, same as deposits.
@@ -57,6 +58,11 @@ const MAX_TIP_CENTS = 500000; /* $5,000 tip cap */
    which live-tested as the salon netting $1.19 on a $1.20 sale. */
 export function cardFeeCents(baseCents) {
   return Math.ceil((baseCents + FEE_FIXED_CENTS) / (1 - FEE_PCT)) - baseCents;
+}
+/* What the client is charged on top, if anything: never more than 3%. */
+export function clientFeeCents(baseCents, passOn) {
+  if (!passOn) return 0;
+  return Math.max(0, Math.min(cardFeeCents(baseCents), Math.floor(baseCents * 0.03)));
 }
 
 export default async (req) => {
@@ -106,6 +112,7 @@ export default async (req) => {
     }
 
     const ready = Boolean(stripeConfigured(slug) && payee.accountId && payee.chargesEnabled);
+    const salonPay = (await readPayments(slug).catch(() => null)) || {};
 
     if (isGet) {
       return json(200, {
@@ -115,6 +122,7 @@ export default async (req) => {
         chargesEnabled: Boolean(payee.chargesEnabled),
         payType: payee.payType,
         own: payee.own,
+        passCardFee: salonPay.passCardFee === true,
         canSellProducts: canSellProducts(user)
       }, c.headers);
     }
@@ -177,7 +185,7 @@ export default async (req) => {
     if (!Number.isFinite(tipCents) || tipCents < 0) tipCents = 0;
     tipCents = Math.min(tipCents, MAX_TIP_CENTS);
 
-    const feeCents = cardFeeCents(baseCents + tipCents);
+    const feeCents = clientFeeCents(baseCents + tipCents, salonPay.passCardFee === true);
     const totalCents = baseCents + tipCents + feeCents;
 
     const bookingId = normId(body.bookingId || '') || '';
@@ -226,14 +234,16 @@ export default async (req) => {
         }
       });
     }
-    lineItems.push({
-      quantity: 1,
-      price_data: {
-        currency: 'usd',
-        unit_amount: feeCents,
-        product_data: { name: 'Card processing fee' }
-      }
-    });
+    if (feeCents > 0) {
+      lineItems.push({
+        quantity: 1,
+        price_data: {
+          currency: 'usd',
+          unit_amount: feeCents,
+          product_data: { name: 'Card processing fee' }
+        }
+      });
+    }
 
     /* What was sold, parked where pos-confirm can find it by saleId. Stripe
        metadata is capped at 500 characters a field, which a real basket
@@ -248,6 +258,33 @@ export default async (req) => {
       } catch (e) {
         return json(503, { error: 'Could not start the sale just now. Try again in a moment.' }, c.headers);
       }
+    }
+
+    /* ---- card reader: charge it on the countertop reader instead of a pay link ---- */
+    const readerId = String(body.readerId || '').trim();
+    if (readerId) {
+      if (!/^tmr_[A-Za-z0-9]+$/.test(readerId)) return json(400, { error: 'Pick a card reader.' }, c.headers);
+      const opt = { account: payee.accountId, slug };
+      const meta = {
+        slug, kind: 'pos', bookingId, saleId,
+        baseCents: String(baseCents), tipCents: String(tipCents), feeCents: String(feeCents),
+        serviceCents: String(serviceCents), productCents: String(productCents),
+        staff: String(session.email || '').slice(0, 120), payType: payee.payType,
+        custPhone, custEmail, service
+      };
+      const pi = await stripeFetch('payment_intents', {
+        amount: totalCents, currency: 'usd',
+        payment_method_types: ['card_present'], capture_method: 'automatic',
+        description: `${service || 'Service'}${client ? ` — ${client}` : ''} (card reader)`,
+        metadata: meta
+      }, { ...opt, idempotencyKey: `posr_${slug}_${saleId}` });
+      try {
+        await stripeFetch(`terminal/readers/${readerId}/process_payment_intent`, { payment_intent: pi.id }, opt);
+      } catch (e) {
+        const busy = /busy|in progress|action/i.test(String(e.message || ''));
+        return json(409, { error: busy ? 'That reader is busy with another payment. Finish or cancel it on the reader, then try again.' : ('The reader didn’t respond: ' + e.message) }, c.headers);
+      }
+      return json(200, { ok: true, reader: true, paymentIntentId: pi.id, readerId, baseCents, tipCents, feeCents, totalCents, serviceCents, productCents }, c.headers);
     }
 
     /* success/cancel land on the salon's public site: whichever PHONE pays

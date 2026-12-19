@@ -155,12 +155,12 @@ export const HTML = `<table role="presentation" width="100%" cellpadding="0" cel
               </tr>
               <tr>
                 <td style="padding:0 0 16px 0;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:25px;color:#3A3A36;">
-                  <strong style="color:#1C1C1A;">We never touch your money.</strong> Deposits and checkouts go straight into your own Stripe account. We don&rsquo;t take a percentage of your bookings and we don&rsquo;t take a cut of your sales. Not now, not later.
+                  <strong style="color:#1C1C1A;">We never touch your money.</strong> Deposits and checkouts go straight into your own Stripe account. We don&rsquo;t take a percentage of your bookings or add our own fee to your sales &mdash; card payments just carry Stripe&rsquo;s standard processing rate.
                 </td>
               </tr>
               <tr>
                 <td style="padding:0;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:25px;color:#3A3A36;">
-                  <strong style="color:#1C1C1A;">Booth renters keep their own books.</strong> A chair renter can hook up her own Stripe and take her own payments, while your commission girls run through yours. We needed that ourselves, and nothing else did it properly.
+                  <strong style="color:#1C1C1A;">Booth renters keep their own books.</strong> A chair renter can hook up their own Stripe and take their own payments, while your commission stylists run through yours. We needed that ourselves, and nothing else did it properly.
                 </td>
               </tr>
             </table>
@@ -272,11 +272,12 @@ THREE THINGS I'D WANT TO KNOW IF I WERE YOU
 
   We never touch your money. Deposits and checkouts go straight into
   your own Stripe account. We don't take a percentage of your bookings
-  and we don't take a cut of your sales. Not now, not later.
+  or add our own fee to your sales; card payments just carry Stripe's
+  standard processing rate.
 
-  Booth renters keep their own books. A chair renter can hook up her
-  own Stripe and take her own payments, while your commission girls
-  run through yours. We needed that ourselves, and nothing else did it
+  Booth renters keep their own books. A chair renter can hook up their
+  own Stripe and take their own payments, while your commission
+  stylists run through yours. We needed that ourselves, and nothing else did it
   properly.
 
 It takes about ten minutes to set up. Salon name, your services, your
